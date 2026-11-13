@@ -15,6 +15,12 @@ export const createBooking = mutation({
     referralId: v.optional(v.id("referrals")),
     // Optional: link this booking to a circle (circle-scoped booking)
     circleId: v.optional(v.id("circles")),
+    categoryIds: v.optional(v.array(v.id("categories"))),
+    categories: v.optional(v.array(v.string())),
+    // Booking Gap Analysis (Screens 5, 7, 8)
+    consultationMode: v.optional(v.string()), // "ONLINE" | "IN_PERSON"
+    illnessDescription: v.optional(v.string()), // Max ~300 chars / ~50 words patient note
+    conditionCategory: v.optional(v.string()), // e.g. "Heart Check-up | Chest Pain"
   },
   handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
@@ -150,6 +156,11 @@ export const createBooking = mutation({
       // Circle-scoped booking fields
       circleId: resolvedCircleId,
       isCircleOnly: isCircleOnly || undefined,
+      categoryIds: args.categoryIds,
+      categories: args.categories,
+      consultationMode: args.consultationMode,
+      illnessDescription: args.illnessDescription?.trim().slice(0, 300),
+      conditionCategory: args.conditionCategory?.trim(),
       createdAt: now
     });
 
@@ -592,7 +603,8 @@ function generateTimeSlots(startTime: string, endTime: string, slotDuration: num
 // Get user's bookings (as client)
 export const getMyBookings = query({
   args: {
-    status: v.optional(v.string())
+    status: v.optional(v.string()),
+    searchTerm: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
@@ -653,6 +665,30 @@ export const getMyBookings = query({
       })
     );
 
+    if (args.searchTerm && args.searchTerm.trim()) {
+      const term = args.searchTerm.trim().toLowerCase();
+      return bookingsWithProviders.filter((b) => {
+        const provName = b.provider?.profile?.name?.toLowerCase() ?? "";
+        const provUsername = b.provider?.profile?.username?.toLowerCase() ?? "";
+        const jobTitle = b.provider?.subscription?.jobTitle?.toLowerCase() ?? "";
+        const spec = b.provider?.subscription?.specialization?.toLowerCase() ?? "";
+        const cond = b.conditionCategory?.toLowerCase() ?? "";
+        const illness = b.illnessDescription?.toLowerCase() ?? "";
+        const date = b.sessionDate?.toLowerCase() ?? "";
+        const circleName = b.circleInfo?.circleName?.toLowerCase() ?? "";
+        return (
+          provName.includes(term) ||
+          provUsername.includes(term) ||
+          jobTitle.includes(term) ||
+          spec.includes(term) ||
+          cond.includes(term) ||
+          illness.includes(term) ||
+          date.includes(term) ||
+          circleName.includes(term)
+        );
+      });
+    }
+
     return bookingsWithProviders;
   }
 });
@@ -660,7 +696,8 @@ export const getMyBookings = query({
 // Get provider's bookings (as provider)
 export const getProviderBookings = query({
   args: {
-    status: v.optional(v.string())
+    status: v.optional(v.string()),
+    searchTerm: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
@@ -828,6 +865,45 @@ export const cancelBooking = mutation({
 
     return args.bookingId;
   }
+});
+
+// Reschedule a booking (Section 2H - Booking Gap Analysis)
+export const rescheduleBooking = mutation({
+  args: {
+    bookingId: v.id("bookings"),
+    newDate: v.string(), // YYYY-MM-DD
+    newTime: v.string(), // HH:MM
+    reason: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) {
+      throw new Error("Not authenticated");
+    }
+
+    const booking = await ctx.db.get(args.bookingId);
+    if (!booking) {
+      throw new Error("Booking not found");
+    }
+
+    // Verify caller is either client or provider
+    if (booking.clientId !== userId && booking.providerId !== userId) {
+      throw new Error("Not authorized to reschedule this booking");
+    }
+
+    if (booking.status === "CANCELLED" || booking.status === "COMPLETED") {
+      throw new Error(`Cannot reschedule a ${booking.status.toLowerCase()} booking`);
+    }
+
+    await ctx.db.patch(args.bookingId, {
+      sessionDate: args.newDate,
+      sessionTime: args.newTime,
+      status: "CONFIRMED",
+      updatedAt: Date.now(),
+    });
+
+    return { success: true, bookingId: args.bookingId };
+  },
 });
 
 // Start a live session (provider only)

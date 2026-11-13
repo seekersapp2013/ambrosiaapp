@@ -70,6 +70,17 @@ export const sendMessage = mutation({
       lastActiveAt: now,
     });
 
+    // Clear user's typing indicator in this circle
+    const typingRow = await ctx.db
+      .query("circleTyping")
+      .withIndex("by_circle_user", (q) =>
+        q.eq("circleId", args.circleId).eq("userId", userId)
+      )
+      .first();
+    if (typingRow) {
+      await ctx.db.delete(typingRow._id);
+    }
+
     return { messageId, success: true };
   },
 });
@@ -444,5 +455,71 @@ export const addReaction = mutation({
       });
       return { action: "added" };
     }
+  },
+});
+
+// Set real-time typing status for a user in a specific circle
+export const setTyping = mutation({
+  args: {
+    circleId: v.id("circles"),
+    isTyping: v.boolean(),
+  },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) return;
+
+    const existing = await ctx.db
+      .query("circleTyping")
+      .withIndex("by_circle_user", (q) =>
+        q.eq("circleId", args.circleId).eq("userId", userId)
+      )
+      .first();
+
+    if (!args.isTyping) {
+      if (existing) {
+        await ctx.db.delete(existing._id);
+      }
+      return;
+    }
+
+    const profile = await ctx.db
+      .query("profiles")
+      .withIndex("by_userId", (q) => q.eq("userId", userId))
+      .first();
+    const user = await ctx.db.get(userId);
+    const userName = profile?.name || profile?.username || user?.name || "Someone";
+
+    const now = Date.now();
+    if (existing) {
+      await ctx.db.patch(existing._id, { userName, updatedAt: now });
+    } else {
+      await ctx.db.insert("circleTyping", {
+        circleId: args.circleId,
+        userId,
+        userName,
+        updatedAt: now,
+      });
+    }
+  },
+});
+
+// Get currently typing users in a specific circle (excluding the viewer)
+export const getTypingUsers = query({
+  args: {
+    circleId: v.id("circles"),
+  },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    const now = Date.now();
+    const TYPING_TTL_MS = 6000;
+
+    const rows = await ctx.db
+      .query("circleTyping")
+      .withIndex("by_circle", (q) => q.eq("circleId", args.circleId))
+      .collect();
+
+    return rows
+      .filter((r) => r.userId !== userId && now - r.updatedAt < TYPING_TTL_MS)
+      .map((r) => r.userName);
   },
 });

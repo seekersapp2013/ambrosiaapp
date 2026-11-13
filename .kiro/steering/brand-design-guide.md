@@ -442,34 +442,46 @@ Same as standard input; trailing calendar icon 20px, #D60A1D.
 
 ## Phase 6 — Card System
 
-### Feed Content Card (signature component)
+### Feed Content Card (signature component — confirmed & pixel-perfect)
 > Reference: home "FOR YOU" cards (Fitness, Nutrition, Maternal Health, Parenting).
 
 ```
 container:
-  background:   surface navy
+  background:   surface navy (#011B45 / #001233)
   borderRadius: 16px (radiusLG)
-  borderWidth:  1px, borderColor rgba(11,59,143,0.6)  (subtle royal-blue edge, VERIFY)
+  borderWidth:  1px, borderColor rgba(85, 158, 253, 0.45)  (subtle royal/sky-blue border)
   overflow:     hidden
   marginBottom: 16px
 
-image:          full width, height ~160px (VERIFY), objectFit cover, top of card
+image (top section):
+  full width, height ~180-200px (scaled to device), objectFit cover, top of card
 
 category badge (top-left over image):
-  "Pulse"  → background #00E600, text #001233, overline style, radius 6px, paddingH 8px
-  "Article"→ background #329632, text #FFFFFF, overline style
-  position: absolute top 8px left 8px
+  typography:
+    font-family:    Roboto
+    font-weight:    400
+    font-style:     Regular
+    font-size:      7.66px (scaled responsively to device)
+    line-height:    9px
+    color:          #FFFFFF
+    text-transform: uppercase
+  background:       LinearGradient vertical (0deg): #113174 (bottom) → #30D521 (88.1% top)
+  borderRadius:     5.57px
+  position:         absolute, top 11px, left 13px
+  paddingH:         8px, paddingV 3px
 
-bottom bar (row):
+bottom bar (row, split section):
   left block (title/author):
-    background: LinearGradient horizontal #9E000E → (fade) — the red category block
-    title:      headingMD/LG, #FFFFFF  (e.g. "Fitness")
-    author row: small circular avatar + bodySM #FFFFFF (e.g. "Dr Jude Odi")
-    paddingH 12px, paddingV 10px
+    background:   Deep red (#9E000E) with organic right curve into the blue section
+    title:        headingMD (16–18px Bold, #FFFFFF)
+    author row:   small circular avatar + bodySM #FFFFFF (e.g. "Dr Jude Odi")
+    paddingH:     12px, paddingV 10px
   right block (actions):
-    background: royal-blue #0B3B8F strip
-    icons:      like (heart), comment, save (bookmark), share — 20px, white, gap 12px
-    Follow btn: Small Button (gradient), uppercase "FOLLOW"
+    background:   Royal-blue #0B3B8F strip
+    icons:        heart (like), comment, bookmark (save), share — ~18-20px, bold, white, gap 12px
+    Follow btn:   Compact Button (gradient #D60A1D → #7A000A), uppercase "FOLLOW",
+                  preserves balanced spacing so icons are not squished or skewed;
+                  when already following (button hidden), right-aligned icon layout stays balanced.
 ```
 
 ### Account-Type Card
@@ -533,10 +545,10 @@ container:
 
 tab item:         flex 1, center, gap 4px
 icon:             24px
-  inactive:       #6B7280 / muted blue   (VERIFY)
-  active:         #FFFFFF on #0E2963 highlight background
+  inactive:       #559EFD (sky blue)
+  active:         #FFFFFF on #0E2963 highlight background block
 label:            labelSM (11px Medium, UPPERCASE, ~1px tracking)
-  inactive:       muted
+  inactive:       #559EFD (sky blue)
   active:         #FFFFFF
 active indicator: rounded #0E2963 background block behind the active tab (confirmed)
 ```
@@ -632,8 +644,8 @@ footer link:    "← Back to Sign in" ghost, #D60A1D
 background:     navy gradient; red logo + tagline + doctor photo header
 fields:         Email, Password, Confirm Password (light #E0E6ED inputs)
 primary CTA:    "Sign in" (gradient primary, soft-rect)
-divider:        "OR" centered, #FFFFFF
-social:         "Continue with Google" (light button)
+divider:        "OR" (commented out / disabled per latest requirements)
+social:         "Continue with Google" (commented out / disabled per latest requirements)
 footer:         "Don't have an account? Sign up" — "Sign up" in #D60A1D
 ```
 
@@ -655,14 +667,151 @@ footer:         "Don't have an account? Sign up" — "Sign up" in #D60A1D
 ## Phase 10 — Home / "FOR YOU" Feed
 
 ```
-background:     #001233 with faint health-icon line-art pattern (opacity ~0.06, VERIFY)
-header:         Phase 7 feed header
-search:         Phase 5 search input, marginTop 8px
-feed:           vertical list of Feed Content Cards, gap 16px, paddingH 16px
-tab bar:        Phase 7, 5 tabs
+background:     AppBackground wrapping ImageBackground with @/assets/images/bg.png (resizeMode="cover")
+                behind MobileCard (enabled={false}) so pattern extends seamlessly behind top navigation.
+header:         TopNav (variant="feed", feedLabel="FOR YOU")
+                - Left: Ambrosia heart logo + "Welcome \n {firstName}"
+                - Center: Electric green #00E600 bold "FOR YOU"
+                - Right: Sun/Moon toggle (light/dark), notification bell with unread badge, user avatar
+search:         HomeSearchBar (category chips + search text input)
+feed:           AI-ranked Feed Content Cards, paddingH 14px, paddingTop 8px, gap 16px,
+                with dynamic tab bar padding at bottom
+tab bar:        Phase 7, 5 tabs (active = white on elevated block, inactive = #559EFD sky blue)
+provider FABs:  Bottom-right cluster inside card for approved providers:
+                - Write Article (#D60A1D, 44x44 circular button)
+                - Create Pulse (#9333EA purple, 44x44 circular button)
+dev debug:      Floating yellow bug button at bottom-left in dev (__DEV__) mode only to inspect AI ranker.
 ```
 
-Line-art background pattern: subtle white/blue health icons (heart, cross, stethoscope) tiled behind content at very low opacity. Implement as a repeating SVG/overlay behind the ScrollView.
+Line-art background pattern: subtle health icons pattern tiled in `@/assets/images/bg.png` rendered via `ImageBackground`.
+
+---
+
+## Phase 10B — "LEARN" Screen
+
+```
+background:     Exact same background as For You:
+                AppBackground wrapping ImageBackground with @/assets/images/bg.png (resizeMode="cover")
+                inside MobileCard (enabled={false}).
+header:         Exact same TopNav feed structure:
+                TopNav (variant="feed", feedLabel="LEARN")
+                - Left: Ambrosia logo + "Welcome \n {firstName}"
+                - Center: Electric green #00E600 bold "LEARN"
+                - Right: Sun/Moon toggle, notification bell with unread badge, user avatar
+category tabs:  Horizontal row of 3 pills directly under TopNav:
+                - "All content"
+                - "My Courses"
+                - "Enrolled"
+                Active tab:   Solid #FFFFFF fill, #0B2253 bold text, height 36px, radius 18px
+                Inactive tab: Solid #559EFD sky-blue fill, #0B2253 text, height 36px, radius 18px
+feed:           Exact same ContentCard as For You.
+                - "All content": AI dual-feed filtered to content belonging to a course (courseInfo != null).
+                - "My Courses" / "Enrolled": Courses feed scoped by backend.
+empty states:   Custom doctor illustrations per tab (scaled responsively, maxWidth 320px, height 320px):
+                - "All content":  assets/images/learnbg2.png (Female doctor)
+                  Title:          "No content yet" (24px Bold, #FFFFFF)
+                  Subtitle:       "Articles and reels assigned to a course will appear here."
+                - "My Courses":   assets/images/learnbg1.png (Male doctor)
+                  Title:          "No course content yet" (24px Bold, #FFFFFF)
+                  Subtitle:       "Articles and reels assigned to a course will appear here."
+                - "Enrolled":     assets/images/learnbg3.png (Both doctors)
+                  Title:          "No enrolled courses yet" (24px Bold, #FFFFFF)
+                  Subtitle:       "Articles and reels assigned to a course will appear here."
+provider FABs:  Bottom-right cluster for approved providers:
+                - Manage Courses (settings-outline, #22C55E green -> opens ManageCoursesSheet)
+                - Create Course (school-outline, #3B82F6 blue)
+                - Write Article (create-outline, #D60A1D red)
+                - Create Pulse (videocam-outline, #A855F7 purple)
+```
+
+---
+
+## Phase 10C — AI Feed Engine, Key Switching & Dev Tools
+
+```
+API Keys:
+  - Development (__DEV__):  Uses VITE_NOVA_API_KEY from Convex deployment environment.
+  - Production (APK build): Uses NOVA_API_KEY from Convex deployment environment.
+  - Both keys configured on Convex dashboard so development does not affect client production keys.
+
+Error & Fallback Handling:
+  - If Nova key is missing, invalid, or fails, the feed catches errors gracefully and displays
+    the AI unavailable offline component with a "Try again" retry button without crashing the app.
+  - Chronological fallback feed ensures user always has content if AI generation is unavailable.
+
+Dev AI Inspector:
+  - Visible only in __DEV__ via floating button at bottom-left.
+  - Allows inspecting: User ID, key source (VITE_NOVA_API_KEY vs NOVA_API_KEY), rank status, item count,
+    discovery distribution, and force re-ranking / cache clearing.
+
+Content Submission UX:
+  - When providers create an Article or Pulse, immediate feedback is displayed confirming
+    the content is under review, and the screen automatically navigates away to prevent
+    duplicate submissions.
+```
+
+---
+
+## Phase 10D — "CIRCLES" Screen & Signature Circle Card
+
+```
+background:     AppBackground wrapping ImageBackground with @/assets/images/bg.png (resizeMode="cover")
+                inside MobileCard (enabled={false}) so pattern seamlessly extends behind TopNav.
+header:         TopNav (variant="feed", feedLabel="CIRCLES")
+                - Left: Ambrosia logo + "Welcome \n {firstName}"
+                - Center: Electric green #00E600 bold "CIRCLES"
+                - Right: Sun/Moon toggle, notification bell with unread badge, user avatar
+sub-header:     Right-aligned "My Circles" pill button:
+                - Fill: Sky blue #559EFD, Text: #FFFFFF, radius 20px, paddingH 18px, paddingV 7px
+                - Toggles between Discover view and joined "My Circles" / invitations view.
+categories:     Header "Categories" (18px Bold #FFFFFF) + Horizontal scroll of colored category pills:
+                - General Health: Fill #00E600, Text #001233
+                - Men's Health:   Fill #559EFD, Text #001233
+                - Women's Health: Fill #FFB800, Text #001233
+                - Kids Health:    Fill #D60A1D, Text #FFFFFF
+                - Radius 999px (full pill), paddingH 16px, paddingV 7px, active filter outline 2px #FFFFFF.
+tagline:        Centered tagline:
+                "Join conversations, learn from experts, be healthier together in CIRCLES."
+                (#D1D5DB, 12.5px, bold #FFFFFF for CIRCLES).
+circle card:    Signature CircleDiscoverCard (components/stream/CircleDiscoverCard.tsx):
+                - Container: 16px radius, 1.5px border rgba(85, 158, 253, 0.75), fill #051336, height ~195px
+                - Left section (44% width): Photo with LinearGradient organic horizontal fade into navy
+                - Right section (56% width):
+                  * Title: 18px Bold #FFFFFF
+                  * Description: 11.5px #D1D5DB, lineHeight 15.5px, 4 lines
+                  * Facilitator/Doctor: 10px #9CA3AF
+                  * Bottom row: 👥 members count (#FFFFFF, 11px) + "Explore Circle" sky-blue pill button
+                    (#559EFD fill, #0B2253 bold text, radius 18px).
+provider FAB:   Floating "+" button bottom-right (46x46 circular, #D60A1D red) to create circles.
+```
+
+---
+
+## Phase 10E — "Circle Detail" Screen (Overview & Posts Tabs)
+
+```
+background:     AppBackground wrapping ImageBackground with @/assets/images/bg.png (resizeMode="cover")
+                inside MobileCard (enabled={false}).
+header:         TopNav (variant="feed", feedLabel="CIRCLES")
+sub-header:     Row with Back arrow (left) and two pills (right):
+                - "My Circles" (#559EFD fill, #FFFFFF text)
+                - "Discover Circles" (#D60A1D fill, #FFFFFF text)
+hero banner:    - Overview: 18px radius, 1.5px sky blue border, photo left with gradient fade into navy,
+                  Title (19px Bold #FFFFFF), Subtitle ("Primary Health Care" in #559EFD), Description.
+                - Posts: Full width cover photo on top (~175px), Title ("Circle Name Circle") below.
+metadata row:   👥 members · 🌐 Public/Private · 💼 Health · Creator/Doctor credentials.
+search input:   Pill input (#E0E6ED fill, 38px height, radius 20px, dark blue search icon).
+tabs row:       5 tabs: Overview | Posts | Events | Resources | About.
+                - Active tab: #00E600 text with 2.5px #00E600 bottom underline.
+                - Inactive tabs: #FFFFFF text, subtle divider line.
+overview tab:   - "About this Circle" body.
+                - "What you will find here" (sky blue #559EFD title + 2-col checklist with #00E600 green dots).
+                - "Top Contributors" / Invited Providers: horizontal row of circular doctor avatars (54px)
+                  with provider names below.
+                - "Join Circle" button: Glossy blue gradient (#4F8BF9 → #1E4CA6, 48px height, 12px radius).
+posts tab:      - Post text with "Read more" toggle.
+                - Engagement row: 👍 88, 💬 124, ↗️ share, and [follow] red pill button (#D60A1D).
+```
 
 ---
 

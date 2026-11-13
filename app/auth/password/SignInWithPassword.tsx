@@ -1,15 +1,17 @@
 import { useAuthActions } from "@convex-dev/auth/react";
 import { useToastController } from "@tamagui/toast";
-import { useState } from "react";
-import { View, Text } from "react-native";
-import { TextInput, TouchableOpacity, StyleSheet } from "react-native";
+import React, { useState } from "react";
+import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, Platform } from "react-native";
 import { SignUpWizard } from "./SignUpWizard";
 import { SignUpRoleSelector } from "./SignUpRoleSelector";
-import { Eye, EyeOff } from "@tamagui/lucide-icons";
-import { useColors } from "@/hooks/useColors";
-import { GradientButton } from "@/components/ui/GradientButton";
+import { LinearGradient } from "expo-linear-gradient";
+import { Ionicons } from "@expo/vector-icons";
+import { makeRedirectUri } from "expo-auth-session";
+import { openAuthSessionAsync } from "expo-web-browser";
+import { AppInput, PasswordInput } from "@/components/ui/Input";
 import { fontFamily } from "@/tokens/typography";
-import { radius } from "@/tokens/radius";
+
+const redirectTo = makeRedirectUri();
 
 export function SignInWithPassword({
   provider,
@@ -25,35 +27,58 @@ export function SignInWithPassword({
   onFlowChange?: (flow: "signIn" | "signUp") => void;
 }) {
   const { signIn } = useAuthActions();
-  const [internalFlow, setInternalFlow] = useState<"signIn" | "signUp">("signIn");
   const [signupRole, setSignupRole] = useState<'user' | 'provider' | null>(null);
 
-  const flow    = externalFlow ?? internalFlow;
+  const flow = externalFlow ?? "signIn";
   const setFlow = (newFlow: "signIn" | "signUp") => {
-    setInternalFlow(newFlow);
-    onFlowChange?.(newFlow);
     if (newFlow === "signIn") {
       setSignupRole(null);
     }
+    onFlowChange?.(newFlow);
   };
 
-  const toast        = useToastController();
+  const toast = useToastController();
   const [submitting, setSubmitting] = useState(false);
-  const [email,      setEmail]      = useState("");
-  const [password,   setPassword]   = useState("");
-  const [showPassword, setShowPassword] = useState(false);
-
-  const C = useColors();
+  const [googleSubmitting, setGoogleSubmitting] = useState(false);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
 
   const handleSubmit = () => {
+    if (!email.trim() || !password) {
+      toast.show("Please enter both email and password");
+      return;
+    }
     setSubmitting(true);
-    signIn(provider ?? "password", { email, password, flow: "signIn" })
-      .then(() => handleSent?.(email))
+    signIn(provider ?? "password", { email: email.trim(), password, flow: "signIn" })
+      .then(() => handleSent?.(email.trim()))
       .catch((error) => {
         console.error(error);
         toast.show("Could not sign in, did you mean to sign up?");
         setSubmitting(false);
       });
+  };
+
+  const handleGoogleSignIn = async () => {
+    try {
+      setGoogleSubmitting(true);
+      const { redirect } = await signIn("google", {
+        redirectTo,
+      });
+      if (Platform.OS === "web") {
+        return;
+      }
+      const result = await openAuthSessionAsync(redirect!.toString(), redirectTo);
+      if (result.type === "success") {
+        const { url } = result;
+        const code = new URL(url).searchParams.get("code")!;
+        await signIn("google", { code });
+      }
+    } catch (err) {
+      console.error("Google sign in error:", err);
+      toast.show("Google sign in failed");
+    } finally {
+      setGoogleSubmitting(false);
+    }
   };
 
   if (flow === "signUp") {
@@ -79,77 +104,110 @@ export function SignInWithPassword({
   return (
     <View style={styles.form}>
       {/* Email */}
-      <View style={styles.field}>
-        <Text style={[styles.label, { color: C.textPrimary }]} allowFontScaling={false}>
-          Email
-        </Text>
-        <TextInput
-          autoComplete="email"
-          autoCapitalize="none"
-          keyboardType="email-address"
-          value={email}
-          onChangeText={setEmail}
-          placeholder="you@example.com"
-          placeholderTextColor={C.textDisabled}
-          style={[styles.input, { backgroundColor: C.bgLight, color: C.textOnLight }]}
-        />
-      </View>
+      <AppInput
+        label="Email"
+        placeholder="you@example.com"
+        value={email}
+        onChangeText={setEmail}
+        autoComplete="email"
+        autoCapitalize="none"
+        keyboardType="email-address"
+        accessibilityLabel="Email input"
+      />
 
       {/* Password */}
-      <View style={styles.field}>
-        <Text style={[styles.label, { color: C.textPrimary }]} allowFontScaling={false}>
-          Password
-        </Text>
-        <View style={styles.passwordWrap}>
-          <TextInput
-            autoComplete="current-password"
-            autoCapitalize="none"
-            value={password}
-            onChangeText={setPassword}
-            secureTextEntry={!showPassword}
-            placeholder="••••••••"
-            placeholderTextColor={C.textDisabled}
-            style={[
-              styles.input,
-              styles.passwordInput,
-              { backgroundColor: C.bgLight, color: C.textOnLight },
-            ]}
-          />
-          <TouchableOpacity
-            onPress={() => setShowPassword(!showPassword)}
-            style={styles.eyeBtn}
-            hitSlop={10}
-            accessibilityRole="button"
-            accessibilityLabel={showPassword ? "Hide password" : "Show password"}
-          >
-            {showPassword ? (
-              <EyeOff size={20} color={C.textOnLight as any} />
-            ) : (
-              <Eye size={20} color={C.textOnLight as any} />
-            )}
-          </TouchableOpacity>
-        </View>
-      </View>
+      <PasswordInput
+        label="Password"
+        placeholder="••••••••"
+        value={password}
+        onChangeText={setPassword}
+        autoComplete="current-password"
+        accessibilityLabel="Password input"
+      />
 
       {handlePasswordReset && (
-        <TouchableOpacity onPress={handlePasswordReset} style={styles.forgotWrap}>
-          <Text style={[styles.forgot, { color: C.textLink }]} allowFontScaling={false}>
+        <TouchableOpacity
+          onPress={handlePasswordReset}
+          style={styles.forgotWrap}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Forgot password"
+        >
+          <Text style={styles.forgot} allowFontScaling={false}>
             Forgot password?
           </Text>
         </TouchableOpacity>
       )}
 
-      <View style={styles.cta}>
-        <GradientButton
-          label={submitting ? "Signing in..." : "Sign in"}
-          onPress={handleSubmit}
-          loading={submitting}
-          accessibilityLabel="Sign in"
-        />
-      </View>
+      {/* Sign in CTA */}
+      <TouchableOpacity
+        onPress={handleSubmit}
+        disabled={submitting || googleSubmitting}
+        activeOpacity={0.88}
+        style={styles.ctaWrap}
+        accessibilityRole="button"
+        accessibilityLabel="Sign in"
+      >
+        <LinearGradient
+          colors={["#D00C0C", "#8B0000"]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 0, y: 1 }}
+          style={styles.ctaBtn}
+        >
+          {submitting ? (
+            <ActivityIndicator size="small" color="#FFFFFF" />
+          ) : (
+            <Text style={styles.ctaText} allowFontScaling={false}>
+              Sign in
+            </Text>
+          )}
+        </LinearGradient>
+      </TouchableOpacity>
 
+      {/* Divider (Commented out per request) */}
+      {/*
+      <View style={styles.dividerRow}>
+        <View style={styles.dividerLine} />
+        <Text style={styles.dividerText} allowFontScaling={false}>
+          OR
+        </Text>
+        <View style={styles.dividerLine} />
+      </View>
+      */}
+
+      {/* Continue with Google (Commented out per request) */}
+      {/*
+      <TouchableOpacity
+        onPress={handleGoogleSignIn}
+        disabled={submitting || googleSubmitting}
+        activeOpacity={0.88}
+        style={styles.googleWrap}
+        accessibilityRole="button"
+        accessibilityLabel="Continue with Google"
+      >
+        <LinearGradient
+          colors={["#FFFFFF", "#D3D9E2", "#B8C2CE"]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 0, y: 1 }}
+          style={styles.googleBtn}
+        >
+          {googleSubmitting ? (
+            <ActivityIndicator size="small" color="#001233" />
+          ) : (
+            <>
+              <Ionicons name="logo-google" size={18} color="#001233" />
+              <Text style={styles.googleText} allowFontScaling={false}>
+                Continue with Google
+              </Text>
+            </>
+          )}
+        </LinearGradient>
+      </TouchableOpacity>
+      */}
+
+      {/* Footer */}
       <View style={styles.footer}>
-        <Text style={[styles.footerText, { color: C.textPrimary }]} allowFontScaling={false}>
+        <Text style={styles.footerText} allowFontScaling={false}>
           Don&apos;t have an account?{" "}
         </Text>
         <TouchableOpacity
@@ -158,7 +216,7 @@ export function SignInWithPassword({
           accessibilityRole="button"
           accessibilityLabel="Sign up"
         >
-          <Text style={[styles.footerLink, { color: C.textLink }]} allowFontScaling={false}>
+          <Text style={styles.footerLink} allowFontScaling={false}>
             Sign up
           </Text>
         </TouchableOpacity>
@@ -171,59 +229,95 @@ const styles = StyleSheet.create({
   form: {
     width: "100%",
   },
-  field: {
-    marginBottom: 20,
-  },
-  label: {
-    fontFamily: fontFamily.medium,
-    fontSize: 14,
-    marginBottom: 8,
-  },
-  input: {
-    height: 56,
-    borderRadius: radius.radiusMD,
-    paddingHorizontal: 16,
-    fontFamily: fontFamily.regular,
-    fontSize: 15,
-  },
-  passwordWrap: {
-    position: "relative",
-    justifyContent: "center",
-  },
-  passwordInput: {
-    paddingRight: 48,
-  },
-  eyeBtn: {
-    position: "absolute",
-    right: 14,
-    height: 24,
-    width: 24,
-    alignItems: "center",
-    justifyContent: "center",
-  },
   forgotWrap: {
     alignItems: "flex-end",
-    marginBottom: 16,
+    marginTop: -8,
+    marginBottom: 20,
   },
   forgot: {
     fontFamily: fontFamily.medium,
     fontSize: 13,
+    fontWeight: "600",
+    color: "#D00C0C",
   },
-  cta: {
-    marginTop: 8,
+  ctaWrap: {
+    width: "100%",
+    marginBottom: 18,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.25,
+    shadowRadius: 4,
+    elevation: 3,
+  },
+  ctaBtn: {
+    height: 48,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 20,
+  },
+  ctaText: {
+    color: "#FFFFFF",
+    fontFamily: fontFamily.bold,
+    fontSize: 16,
+    fontWeight: "700",
+  },
+  dividerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginVertical: 14,
+    gap: 12,
+  },
+  dividerLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: "rgba(255, 255, 255, 0.2)",
+  },
+  dividerText: {
+    color: "rgba(255, 255, 255, 0.6)",
+    fontSize: 13,
+    fontFamily: fontFamily.medium,
+    fontWeight: "600",
+  },
+  googleWrap: {
+    width: "100%",
     marginBottom: 24,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.15,
+    shadowRadius: 3,
+    elevation: 2,
+  },
+  googleBtn: {
+    height: 48,
+    borderRadius: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 10,
+    paddingHorizontal: 20,
+  },
+  googleText: {
+    color: "#001233",
+    fontFamily: fontFamily.medium,
+    fontSize: 15,
+    fontWeight: "600",
   },
   footer: {
     flexDirection: "row",
     justifyContent: "center",
     alignItems: "center",
+    paddingVertical: 12,
   },
   footerText: {
     fontFamily: fontFamily.regular,
     fontSize: 14,
+    color: "#FFFFFF",
   },
   footerLink: {
-    fontFamily: fontFamily.medium,
+    fontFamily: fontFamily.bold,
     fontSize: 14,
+    fontWeight: "700",
+    color: "#D00C0C",
   },
 });

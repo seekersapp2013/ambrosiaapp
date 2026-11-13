@@ -1,23 +1,51 @@
 import React, { useState, useRef, useCallback, useEffect } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView,
-  ActivityIndicator, Image, Modal, FlatList,
+  ActivityIndicator, Image, Modal, FlatList, ImageBackground,
+  useWindowDimensions,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors } from '@/tokens/colors';
 import { typeScale } from '@/tokens/typography';
 import { spacing } from '@/tokens/spacing';
 import { radius } from '@/tokens/radius';
 import { AppInput, PasswordInput, TextareaInput } from '@/components/ui/Input';
-import { PrimaryButton, SecondaryButton, GhostButton } from '@/components/ui/Button';
+import { PrimaryButton, GhostButton } from '@/components/ui/Button';
 import { AppSwitch } from '@/components/ui/Toggle';
 import { WizardProgressBar } from '@/components/ui/ScreenHeader';
 import { SelectField } from '@/components/ui/SelectField';
 import { WeeklyScheduleField, DEFAULT_HOURS, OpenHours } from '@/components/ui/WeeklyScheduleField';
 import { useQuery } from 'convex/react';
 import { api } from '@/convex/_generated/api';
+import { LinearGradient } from 'expo-linear-gradient';
 import { KYCConfig, KYCStepConfig, KYCFieldConfig } from '@/hooks/useKYCConfig';
 import { CURRENCIES, Currency, CURRENCY_SYMBOLS, CURRENCY_LABELS } from '@/utils/currency';
+
+// Wizard chrome assets.
+// loginbg1.png is the clean doctors hero header fading into deep navy (#001233).
+const LOGIN_BG = require('@/assets/images/loginbg1.png');
+const RED_LOGO = require('@/assets/images/logo.png');
+// logo.png is the red mark + "Ambrosia" wordmark + tagline; height ≈ 0.62 × width.
+const LOGO_ASPECT = 0.62;
+
+// Exact Figma pastel palette for health interest topic pills (signup8.png)
+const TOPIC_PALETTES = [
+  { bg: "#FFFFFF", text: "#001233" },
+  { bg: "#88E7D5", text: "#001233" },
+  { bg: "#00E5A3", text: "#001233" },
+  { bg: "#FFFFFF", text: "#001233" },
+  { bg: "#FDB5B5", text: "#001233" },
+  { bg: "#FFFFFF", text: "#001233" },
+  { bg: "#FFBDBD", text: "#001233" },
+  { bg: "#FFFFFF", text: "#001233" },
+  { bg: "#FCE38A", text: "#001233" },
+  { bg: "#8AD7E8", text: "#001233" },
+  { bg: "#FFFFFF", text: "#001233" },
+  { bg: "#FFFFFF", text: "#001233" },
+  { bg: "#FDB5B5", text: "#001233" },
+  { bg: "#89C2F8", text: "#001233" },
+];
 
 interface DynamicKYCFormProps {
   config: KYCConfig;
@@ -50,6 +78,14 @@ export function DynamicKYCForm({
   const [currencyPickerOpen, setCurrencyPickerOpen] = useState(false);
   const [activeCurrencyField, setActiveCurrencyField] = useState<string>('primaryCurrency');
   const scrollRef = useRef<ScrollView>(null);
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+
+  // Responsive logo + header height across device classes.
+  // The baked-in doctor photo occupies roughly the top third; the logo sits
+  // over its lower-left. Scale both with the screen width so it stays
+  // pixel-proportional on small phones through tablets.
+  const logoWidth = width <= 360 ? 150 : width <= 430 ? 172 : width <= 767 ? 200 : 220;
 
   const steps = config.steps || [];
   const totalSteps = steps.length;
@@ -236,27 +272,45 @@ export function DynamicKYCForm({
   const isLastStep = currentStepIndex === totalSteps - 1;
 
   return (
-    <ScrollView
-      ref={scrollRef}
-      style={styles.scrollContainer}
-      contentContainerStyle={styles.contentContainer}
-      keyboardShouldPersistTaps="handled"
-      showsVerticalScrollIndicator={false}
-    >
-      {/* Header & Wizard Progress Bar */}
-      <View style={styles.wizardHeader}>
-        <Text style={styles.stepChip} allowFontScaling={false}>
-          Step {currentStepIndex + 1} of {totalSteps} - {currentStep.title}
-        </Text>
-        <WizardProgressBar step={currentStepIndex + 1} total={totalSteps} style={styles.progressOverride} />
-      </View>
+    <View style={styles.bg}>
+      <ImageBackground source={LOGIN_BG} style={styles.bg} resizeMode="cover">
+        <ScrollView
+          ref={scrollRef}
+          style={styles.scrollContainer}
+          contentContainerStyle={[styles.contentContainer, { paddingTop: insets.top + spacing.space2 }]}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          {/* Doctors hero area with red logo on lower-left */}
+          <View style={styles.heroArea}>
+            <Image
+              source={RED_LOGO}
+              style={{ width: logoWidth, height: logoWidth * LOGO_ASPECT }}
+              resizeMode="contain"
+              accessibilityLabel="Ambrosia — Your Trusted Health Ecosystem"
+            />
+          </View>
 
-      {/* Optional Top Preview Component */}
-      {currentStepIndex === 0 && headerPreview}
+          {/* Header & Wizard Progress Bar */}
+          <View style={styles.wizardHeader}>
+            <Text style={styles.stepChip} allowFontScaling={false}>
+              Step {currentStepIndex + 1} of {totalSteps} of your details
+            </Text>
+            <WizardProgressBar
+              step={currentStepIndex + 1}
+              total={totalSteps}
+              style={styles.progressOverride}
+              fillColor="#22C55E"
+              trackColor="#FFFFFF"
+            />
+          </View>
 
-      {/* Step Heading */}
-      <Text style={styles.stepTitle} allowFontScaling={false}>{currentStep.title}</Text>
-      <Text style={styles.stepSubtitle} allowFontScaling={false}>{currentStep.subtitle}</Text>
+          {/* Optional Top Preview Component */}
+          {currentStepIndex === 0 && headerPreview}
+
+          {/* Step Heading */}
+          <Text style={styles.stepTitle} allowFontScaling={false}>{currentStep.title}</Text>
+          <Text style={styles.stepSubtitle} allowFontScaling={false}>{currentStep.subtitle}</Text>
 
       {/* Dynamic Field Renderer */}
       <View style={styles.fieldsWrap}>
@@ -360,23 +414,38 @@ export function DynamicKYCForm({
 
           if (field.type === 'currency-select') {
             const currentCurrency = (formData[field.id] as Currency) || 'USD';
+            const CURRENCY_OPTIONS: { code: Currency; label: string }[] = [
+              { code: 'NGN', label: '₦ Naira' },
+              { code: 'USD', label: '$ Dollar' },
+              { code: 'GBP', label: '£ Pound' },
+              { code: 'GHS', label: 'Ghana Cedi' },
+            ];
             return (
               <View key={field.id} style={styles.currencyWrap}>
-                <Text style={styles.fieldLabel} allowFontScaling={false}>{field.label}</Text>
-                <TouchableOpacity
-                  style={styles.currencyBtn}
-                  onPress={() => {
-                    setActiveCurrencyField(field.id);
-                    setCurrencyPickerOpen(true);
-                  }}
-                  activeOpacity={0.8}
-                >
-                  <Ionicons name="cash-outline" size={18} color={Colors.iconSecondary} />
-                  <Text style={styles.currencyBtnText} allowFontScaling={false}>
-                    {CURRENCY_SYMBOLS[currentCurrency]} {currentCurrency} - {CURRENCY_LABELS[currentCurrency]}
-                  </Text>
-                  <Ionicons name="chevron-down" size={16} color={Colors.iconSecondary} />
-                </TouchableOpacity>
+                <Text style={styles.currencySubhead} allowFontScaling={false}>
+                  choose a default currency
+                </Text>
+                {CURRENCY_OPTIONS.map((item) => {
+                  const isSelected = currentCurrency === item.code;
+                  return (
+                    <TouchableOpacity
+                      key={item.code}
+                      style={[
+                        styles.currencyItemBtn,
+                        isSelected && styles.currencyItemBtnSelected,
+                      ]}
+                      onPress={() => updateField(field.id, item.code)}
+                      activeOpacity={0.8}
+                      accessibilityRole="button"
+                      accessibilityLabel={item.label}
+                    >
+                      <Text style={styles.currencyItemText} allowFontScaling={false}>
+                        {item.label}
+                      </Text>
+                      <Ionicons name="arrow-forward" size={18} color="#001233" />
+                    </TouchableOpacity>
+                  );
+                })}
               </View>
             );
           }
@@ -386,21 +455,36 @@ export function DynamicKYCForm({
             const options = field.options || [];
             return (
               <View key={field.id} style={styles.multiSelectWrap}>
-                <Text style={styles.fieldLabel} allowFontScaling={false}>{field.label}</Text>
                 <View style={styles.optionsGrid}>
-                  {options.map((opt) => {
+                  {options.map((opt, idx) => {
                     const selected = selectedList.includes(opt.value);
+                    const palette = TOPIC_PALETTES[idx % TOPIC_PALETTES.length];
                     return (
                       <TouchableOpacity
                         key={opt.value}
-                        style={[styles.topicChip, selected && styles.topicChipSelected]}
+                        style={[
+                          styles.topicChip,
+                          { backgroundColor: palette.bg },
+                          selected && styles.topicChipSelected,
+                        ]}
                         onPress={() => toggleInterest(opt.value)}
                         activeOpacity={0.8}
+                        accessibilityRole="button"
+                        accessibilityLabel={opt.label}
                       >
-                        <Text style={[styles.topicChipText, selected && styles.topicChipTextSelected]} allowFontScaling={false}>
+                        <Text
+                          style={[
+                            styles.topicChipText,
+                            { color: palette.text },
+                            selected && styles.topicChipTextSelected,
+                          ]}
+                          allowFontScaling={false}
+                        >
                           {opt.label}
                         </Text>
-                        {selected && <Ionicons name="checkmark-circle" size={16} color={Colors.actionPrimary} />}
+                        {selected && (
+                          <Ionicons name="checkmark-circle" size={16} color="#D00C0C" />
+                        )}
                       </TouchableOpacity>
                     );
                   })}
@@ -433,15 +517,25 @@ export function DynamicKYCForm({
         </View>
       )}
 
-      {/* Navigation Buttons Row */}
+      {/* Navigation Buttons Row — Exact Figma Silver/Red/Green Pill Buttons */}
       <View style={styles.navRow}>
-        <SecondaryButton
-          label="Back"
-          onPress={handleBack}
+        <TouchableOpacity
           style={styles.navBtn}
-          icon={<Ionicons name="arrow-back" size={18} color={Colors.textPrimary} />}
+          onPress={handleBack}
+          activeOpacity={0.85}
+          accessibilityRole="button"
           accessibilityLabel="Go back"
-        />
+        >
+          <LinearGradient
+            colors={["#FFFFFF", "#D3D9E2", "#9EA8B5"]}
+            start={{ x: 0.5, y: 0 }}
+            end={{ x: 0.5, y: 1 }}
+            style={styles.backPill}
+          >
+            <Ionicons name="arrow-back" size={18} color="#D00C0C" />
+            <Text style={styles.backPillText} allowFontScaling={false}>Back</Text>
+          </LinearGradient>
+        </TouchableOpacity>
 
         {currentStep.skippable && (
           <GhostButton
@@ -452,146 +546,141 @@ export function DynamicKYCForm({
           />
         )}
 
-        <PrimaryButton
-          label={isLastStep ? (submitButtonLabel || 'Complete') : 'Continue'}
-          onPress={handleContinue}
-          loading={submitting}
+        <TouchableOpacity
           style={styles.navBtn}
-          icon={<Ionicons name={isLastStep ? 'checkmark-circle-outline' : 'arrow-forward'} size={18} color="#FFFFFF" />}
-          accessibilityLabel={isLastStep ? 'Submit form' : 'Continue to next step'}
-        />
+          onPress={handleContinue}
+          disabled={submitting}
+          activeOpacity={0.85}
+          accessibilityRole="button"
+          accessibilityLabel={isLastStep ? (submitButtonLabel || 'Create Account') : 'Continue'}
+        >
+          <LinearGradient
+            colors={isLastStep ? ["#22C55E", "#15803D"] : ["#D00C0C", "#8B0000"]}
+            start={{ x: 0.5, y: 0 }}
+            end={{ x: 0.5, y: 1 }}
+            style={styles.continuePill}
+          >
+            {submitting ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <>
+                <Text style={styles.continuePillText} allowFontScaling={false}>
+                  {isLastStep ? (submitButtonLabel || 'Create Account') : 'Continue'}
+                </Text>
+                {!isLastStep && <Ionicons name="arrow-forward" size={18} color="#FFFFFF" />}
+              </>
+            )}
+          </LinearGradient>
+        </TouchableOpacity>
       </View>
-
-      {/* Currency Modal Picker */}
-      <Modal
-        visible={currencyPickerOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setCurrencyPickerOpen(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <TouchableOpacity style={{ flex: 1 }} onPress={() => setCurrencyPickerOpen(false)} />
-          <View style={styles.modalSheet}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle} allowFontScaling={false}>Select Currency</Text>
-              <TouchableOpacity onPress={() => setCurrencyPickerOpen(false)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                <Ionicons name="close" size={22} color={Colors.iconPrimary} />
-              </TouchableOpacity>
-            </View>
-            <FlatList
-              data={CURRENCIES as unknown as Currency[]}
-              keyExtractor={(c) => c}
-              showsVerticalScrollIndicator={false}
-              contentContainerStyle={{ paddingBottom: spacing.space6 }}
-              renderItem={({ item }) => {
-                const active = formData[activeCurrencyField] === item;
-                return (
-                  <TouchableOpacity
-                    style={[styles.modalOption, active && styles.modalOptionActive]}
-                    onPress={() => {
-                      updateField(activeCurrencyField, item);
-                      setCurrencyPickerOpen(false);
-                    }}
-                    activeOpacity={0.8}
-                  >
-                    <Text style={[styles.modalOptionText, active && styles.modalOptionTextActive]} allowFontScaling={false}>
-                      {CURRENCY_SYMBOLS[item]} {item}
-                    </Text>
-                    <Text style={styles.modalOptionSub} allowFontScaling={false}>{CURRENCY_LABELS[item]}</Text>
-                    {active && <Ionicons name="checkmark" size={18} color={Colors.actionPrimary} />}
-                  </TouchableOpacity>
-                );
-              }}
-            />
-          </View>
-        </View>
-      </Modal>
     </ScrollView>
+    </ImageBackground>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  bg: { flex: 1, width: '100%', height: '100%', backgroundColor: '#001233' },
   scrollContainer: { flex: 1 },
-  contentContainer: { paddingHorizontal: spacing.space4, paddingBottom: spacing.space10 },
-  loadingWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: spacing.space10 },
-  wizardHeader: { marginBottom: spacing.space4, marginTop: spacing.space2 },
-  stepChip: { ...typeScale.labelSM, color: Colors.textMuted, fontWeight: '600', marginBottom: spacing.space2 },
-  progressOverride: { marginHorizontal: 0, marginBottom: spacing.space2 },
-  stepTitle: { ...typeScale.headingLG, fontSize: 22, color: Colors.textPrimary, fontWeight: '700', marginBottom: spacing.space2, marginTop: spacing.space2 },
-  stepSubtitle: { ...typeScale.bodyMD, color: Colors.textMuted, lineHeight: 20, marginBottom: spacing.space5 },
-  fieldsWrap: { minHeight: 280 },
-  toggleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: spacing.space3, marginBottom: spacing.space3 },
-  toggleLabel: { ...typeScale.bodyMD, color: Colors.textPrimary, fontWeight: '500' },
-  fieldLabel: { ...typeScale.labelSM, color: Colors.textSecondary, fontWeight: '600', marginBottom: spacing.space2 },
-  currencyWrap: { marginBottom: spacing.space4 },
-  currencyBtn: {
+  contentContainer: { paddingHorizontal: 20, paddingBottom: 48 },
+  loadingWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 40 },
+  heroArea: { alignItems: 'flex-start', marginTop: 12, marginBottom: 16 },
+  wizardHeader: { marginBottom: 16 },
+  stepChip: { fontSize: 16, color: '#38BDF8', fontWeight: '700', marginBottom: 10 },
+  progressOverride: { marginHorizontal: 0, marginBottom: 14, height: 6, borderRadius: 3 },
+  stepTitle: { fontSize: 22, color: '#D00C0C', fontWeight: '700', marginBottom: 4 },
+  stepSubtitle: { fontSize: 14, color: '#FFFFFF', lineHeight: 20, marginBottom: 20 },
+  fieldsWrap: { minHeight: 240 },
+  toggleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 12, marginBottom: 12 },
+  toggleLabel: { fontSize: 15, color: '#FFFFFF', fontWeight: '500' },
+  fieldLabel: { fontSize: 14, color: '#FFFFFF', fontWeight: '500', marginBottom: 8 },
+  currencyWrap: { marginBottom: 20 },
+  currencySubhead: { fontSize: 14, color: '#FFFFFF', fontWeight: '500', marginBottom: 12 },
+  currencyItemBtn: {
+    height: 48,
+    borderRadius: 10,
+    backgroundColor: '#72B5F6',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.space2,
-    height: 52,
-    borderRadius: radius.radiusMD,
-    borderWidth: 1.5,
-    borderColor: Colors.borderDefault,
-    backgroundColor: Colors.bgSurface,
-    paddingHorizontal: spacing.space4,
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    marginBottom: 12,
   },
-  currencyBtnText: { ...typeScale.bodyMD, color: Colors.textPrimary, flex: 1 },
-  multiSelectWrap: { marginBottom: spacing.space4 },
-  optionsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.space2, marginTop: spacing.space1 },
+  currencyItemBtnSelected: {
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+    backgroundColor: '#89C2F8',
+  },
+  currencyItemText: { fontSize: 15, fontWeight: '600', color: '#001233' },
+  multiSelectWrap: { marginBottom: 20 },
+  optionsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 4 },
   topicChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: radius.radiusFull,
-    backgroundColor: Colors.bgElevated,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 10,
     borderWidth: 1,
-    borderColor: Colors.borderSubtle,
+    borderColor: 'transparent',
   },
   topicChipSelected: {
-    backgroundColor: Colors.bgPrimarySubtle,
-    borderColor: Colors.actionPrimary,
+    borderColor: '#D00C0C',
+    borderWidth: 2,
   },
-  topicChipText: { ...typeScale.bodySM, color: Colors.textSecondary },
-  topicChipTextSelected: { color: Colors.actionPrimary, fontWeight: '600' },
-  errorText: { ...typeScale.caption, color: Colors.statusDanger, marginTop: 4 },
+  topicChipText: { fontSize: 13, fontWeight: '500' },
+  topicChipTextSelected: { fontWeight: '700' },
+  errorText: { ...typeScale.caption, color: '#D00C0C', fontWeight: '500', marginTop: 4 },
   errorBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.space2,
-    backgroundColor: Colors.statusDangerBg,
-    borderRadius: radius.radiusMD,
+    gap: 8,
+    backgroundColor: 'rgba(208, 12, 12, 0.15)',
+    borderRadius: 10,
     borderWidth: 1,
-    borderColor: Colors.statusDanger,
-    padding: spacing.space3,
-    marginBottom: spacing.space4,
+    borderColor: '#D00C0C',
+    padding: 12,
+    marginBottom: 16,
   },
-  errorBoxText: { ...typeScale.bodySM, color: Colors.statusDanger, flex: 1 },
-  navRow: { flexDirection: 'row', gap: spacing.space2, marginTop: spacing.space6, paddingTop: spacing.space2 },
+  errorBoxText: { fontSize: 13, color: '#FFAAA6', flex: 1 },
+  navRow: { flexDirection: 'row', gap: 12, marginTop: 24, paddingTop: 8, marginBottom: 20 },
   navBtn: { flex: 1 },
-  modalOverlay: { flex: 1, backgroundColor: Colors.bgOverlay, justifyContent: 'flex-end' },
-  modalSheet: {
-    backgroundColor: Colors.bgSurface,
-    borderTopLeftRadius: radius.radius2XL,
-    borderTopRightRadius: radius.radius2XL,
-    paddingHorizontal: spacing.screenPaddingH,
-    paddingTop: spacing.space4,
-    maxHeight: '60%',
-  },
-  modalHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: spacing.space3 },
-  modalTitle: { ...typeScale.headingSM, color: Colors.textPrimary, fontWeight: '700' },
-  modalOption: {
-    height: 64,
+  backPill: {
+    height: 48,
+    borderRadius: 24,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.space3,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.borderSubtle,
-    paddingHorizontal: spacing.space2,
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: 16,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.25,
+    shadowRadius: 5,
+    elevation: 4,
   },
-  modalOptionActive: { backgroundColor: Colors.bgPrimarySubtle },
-  modalOptionText: { ...typeScale.bodyMD, color: Colors.textSecondary, minWidth: 52 },
-  modalOptionTextActive: { color: Colors.actionPrimary, fontWeight: '600' },
-  modalOptionSub: { ...typeScale.caption, color: Colors.textMuted, flex: 1 },
+  backPillText: {
+    color: '#D00C0C',
+    fontWeight: '700',
+    fontSize: 15,
+  },
+  continuePill: {
+    height: 48,
+    borderRadius: 24,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: 16,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.25,
+    shadowRadius: 5,
+    elevation: 4,
+  },
+  continuePillText: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+    fontSize: 15,
+  },
 });

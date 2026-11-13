@@ -281,9 +281,9 @@ export const getCirclePractitioners = query({
       .filter((q) => q.eq(q.field("isActive"), true))
       .collect();
 
-    // Only show accepted/onboarded practitioners publicly
+    // Show accepted, onboarded, and invited practitioners
     const activePractitioners = practitioners.filter(
-      (p) => p.status === "ACCEPTED" || p.status === "ONBOARDED"
+      (p) => p.status === "ACCEPTED" || p.status === "ONBOARDED" || p.status === "INVITED"
     );
 
     // Get profile + provider info for each practitioner
@@ -299,13 +299,19 @@ export const getCirclePractitioners = query({
           .withIndex("by_user", (q) => q.eq("userId", record.practitionerId))
           .first();
 
+        const avatarUrl = profile?.avatar
+          ? profile.avatar.startsWith("http")
+            ? profile.avatar
+            : await ctx.storage.getUrl(profile.avatar)
+          : null;
+
         return {
           ...record,
           profile: profile
             ? {
                 name: profile.name,
                 username: profile.username,
-                avatar: profile.avatar,
+                avatar: (avatarUrl ?? profile.avatar) || undefined,
                 bio: profile.bio,
               }
             : null,
@@ -314,11 +320,62 @@ export const getCirclePractitioners = query({
                 sessionPrice: provider.sessionPrice,
                 oneOnOnePrice: provider.oneOnOnePrice,
                 isActive: provider.isActive,
+                jobTitle: provider.jobTitle,
+                specialization: provider.specialization,
               }
             : null,
         };
       })
     );
+
+    // Also include circle creator if they are a registered provider and not already in practitioners list
+    const circle = await ctx.db.get(args.circleId);
+    if (circle && !activePractitioners.some((p) => p.practitionerId === circle.creatorId)) {
+      const creatorProvider = await ctx.db
+        .query("bookingSubscribers")
+        .withIndex("by_user", (q) => q.eq("userId", circle.creatorId))
+        .first();
+
+      if (creatorProvider) {
+        const creatorProfile = await ctx.db
+          .query("profiles")
+          .withIndex("by_userId", (q) => q.eq("userId", circle.creatorId))
+          .first();
+
+        const creatorAvatarUrl = creatorProfile?.avatar
+          ? creatorProfile.avatar.startsWith("http")
+            ? creatorProfile.avatar
+            : await ctx.storage.getUrl(creatorProfile.avatar)
+          : null;
+
+        results.unshift({
+          _id: `creator-${circle.creatorId}` as any,
+          _creationTime: circle._creationTime || circle.createdAt,
+          circleId: args.circleId,
+          practitionerId: circle.creatorId,
+          invitedBy: circle.creatorId,
+          status: "ACCEPTED",
+          specialties: [creatorProvider.specialization || "Facilitator"],
+          isActive: true,
+          createdAt: circle.createdAt,
+          profile: creatorProfile
+            ? {
+                name: creatorProfile.name,
+                username: creatorProfile.username,
+                avatar: creatorAvatarUrl || undefined,
+                bio: creatorProfile.bio,
+              }
+            : null,
+          provider: {
+            sessionPrice: creatorProvider.sessionPrice,
+            oneOnOnePrice: creatorProvider.oneOnOnePrice,
+            isActive: creatorProvider.isActive,
+            jobTitle: creatorProvider.jobTitle,
+            specialization: creatorProvider.specialization,
+          },
+        });
+      }
+    }
 
     // Check if current user is a member (for frontend gating display)
     let isMember = false;

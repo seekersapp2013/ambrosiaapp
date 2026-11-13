@@ -83,6 +83,33 @@ export const createReview = mutation({
       createdAt: now,
     });
 
+    // Recompute and patch averageRating on bookingSubscribers (Booking Gap Analysis Type A)
+    try {
+      const allReviews = await ctx.db
+        .query("providerReviews")
+        .withIndex("by_providerId", (q) => q.eq("providerId", args.providerId))
+        .filter((q) => q.neq(q.field("isFlaggedFraudulent"), true))
+        .collect();
+
+      if (allReviews.length > 0) {
+        const computedAvg = Number(
+          (allReviews.reduce((sum, r) => sum + r.overallRating, 0) / allReviews.length).toFixed(1)
+        );
+        const sub = await ctx.db
+          .query("bookingSubscribers")
+          .withIndex("by_user", (q) => q.eq("userId", args.providerId))
+          .first();
+        if (sub) {
+          await ctx.db.patch(sub._id, {
+            averageRating: computedAvg,
+            updatedAt: now,
+          });
+        }
+      }
+    } catch (err) {
+      console.error("Failed to patch provider averageRating:", err);
+    }
+
     // Award session base EXP & star rating bonus EXP to provider
     try {
       await ctx.runMutation(api.providerExp.awardExp, {

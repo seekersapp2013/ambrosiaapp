@@ -1,745 +1,522 @@
-import React, { useState, useCallback, useRef } from "react";
+import React, { useState, useEffect } from "react";
 import {
   View,
   Text,
   TouchableOpacity,
   StyleSheet,
   FlatList,
-  ScrollView,
   ActivityIndicator,
-  TextInput,
+  Image,
+  ImageBackground,
+  ImageSourcePropType,
 } from "react-native";
-import { useRouter } from "expo-router";
+import { useRouter, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import { useQuery, useMutation } from "convex/react";
+import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
-import { Colors } from "@/tokens/colors";
-import { typeScale } from "@/tokens/typography";
-import { spacing } from "@/tokens/spacing";
-import { radius } from "@/tokens/radius";
 import { AppBackground } from "@/components/AppBackground";
-import { MobileCard } from "@/components/MobileCard";
-import { EmptyStateCard } from "@/components/ui/Card";
-import { ScreenHeader } from "@/components/ui/ScreenHeader";
-import { PrimaryButton } from "@/components/ui/Button";
-import { ProviderCard } from "@/components/booking/ProviderCard";
-import { EventCard, type EventData } from "@/components/booking/EventCard";
+import { TopNav } from "@/components/TopNav";
+import { useTabBarHeight } from "@/utils/useDeviceClass";
 import {
   ProviderFilters,
   type FilterState,
   DEFAULT_FILTERS,
 } from "@/components/booking/ProviderFilters";
 
-// ─── Main Screen ──────────────────────────────────────────────────────────────
+const SPECIALTY_IMAGE_MAP: Record<string, ImageSourcePropType> = {
+  "general practice": require("@/assets/images/bk1.png"),
+  cardiology: require("@/assets/images/bk2.png"),
+  "obstetrics & gynaecology": require("@/assets/images/bk3.png"),
+  dermatology: require("@/assets/images/bk4.png"),
+  pediatrics: require("@/assets/images/bk5.png"),
+  "mental health": require("@/assets/images/bk6.png"),
+  "food nutritionist": require("@/assets/images/bk7.png"),
+  neurology: require("@/assets/images/bk8.png"),
+  "fitness coach": require("@/assets/images/bk9.png"),
+  veterinary: require("@/assets/images/bk10.png"),
+};
+
+const BOTTOM_CARD_IMAGE = require("@/assets/images/bottomCard.png");
+const DEFAULT_AVATAR_IMAGE = require("@/assets/images/profile.png");
+
+function extractExperience(aboutUser?: string, fallbackJobTitle?: string): string {
+  if (aboutUser) {
+    const match = aboutUser.match(/(\d+\s*yrs?\s*experience)/i);
+    if (match) return match[1].replace(/\s+/g, " ");
+  }
+  return fallbackJobTitle || "Certified Specialist";
+}
+
 export default function ProvidersScreen() {
   const router = useRouter();
+  const tabBarHeight = useTabBarHeight();
+  const { q, specialization, conditions } = useLocalSearchParams<{
+    q?: string;
+    specialization?: string;
+    conditions?: string;
+  }>();
 
-  // ── Search + filter state ─────────────────────────────────────────────────
-  const [searchTerm, setSearchTerm]   = useState("");
-  const [debouncedSearch, setDebounced] = useState("");
-  const [filters, setFilters]         = useState<FilterState>(DEFAULT_FILTERS);
+  const [searchTerm, setSearchTerm] = useState(q ?? "");
+  const [filters, setFilters] = useState<FilterState>({
+    ...DEFAULT_FILTERS,
+    specialization: specialization || undefined,
+  });
+  const [selectedConditions, setSelectedConditions] = useState<string[]>(
+    conditions
+      ? conditions
+          .split(",")
+          .map((c) => c.trim())
+          .filter(Boolean)
+      : []
+  );
   const [filtersVisible, setFiltersVisible] = useState(false);
-  const [offset, setOffset]           = useState(0);
-  const debounceTimer                 = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [offset, setOffset] = useState(0);
   const LIMIT = 20;
 
-  // ── Convex queries ────────────────────────────────────────────────────────
-  const result = useQuery(api.bookingSubscribers.getProvidersWithPagination, {
-    searchTerm:     debouncedSearch || undefined,
-    specialization: filters.specialization,
-    jobTitle:       filters.jobTitle,
-    minPrice:       filters.minPrice,
-    maxPrice:       filters.maxPrice,
-    offset:         0,
-    limit:          offset + LIMIT,
-  });
-
-  const eventsResult = useQuery(api.events.getPublicEvents, {
-    limit: 10,
-    offset: 0,
-  });
-
-  const expertRequestsResult = useQuery(
-    api.expertRequests.getAllOpenExpertRequests,
-    { limit: 10, offset: 0 }
-  );
-
-  const applyToRequest = useMutation(api.expertRequests.applyToExpertRequest);
-
-  const isLoading  = result === undefined;
-  const providers  = result?.providers ?? [];
-  const hasMore    = result?.hasMore ?? false;
-  const totalCount = result?.totalCount ?? 0;
-  const events     = eventsResult?.events ?? [];
-  const requests   = expertRequestsResult?.requests ?? [];
-
-  // ── Active filter count for badge ─────────────────────────────────────────
-  const activeFilterCount = [
-    filters.specialization,
-    filters.jobTitle,
-    filters.minPrice !== undefined || filters.maxPrice !== undefined,
-  ].filter(Boolean).length;
-
-  // ── Debounced search handler ──────────────────────────────────────────────
-  function handleSearchChange(text: string) {
-    setSearchTerm(text);
-    if (debounceTimer.current) clearTimeout(debounceTimer.current);
-    debounceTimer.current = setTimeout(() => {
-      setDebounced(text);
-      setOffset(0);
-    }, 350);
-  }
-
-  // ── Apply filters callback ────────────────────────────────────────────────
-  const handleApplyFilters = useCallback((f: FilterState) => {
-    setFilters(f);
+  useEffect(() => {
+    setSearchTerm(q ?? "");
     setOffset(0);
-  }, []);
+  }, [q]);
 
-  // ── Active filter chips (dismissible) ────────────────────────────────────
-  function clearFilter(key: keyof FilterState) {
+  useEffect(() => {
     setFilters((prev) => ({
       ...prev,
-      [key]:
-        key === "minPrice" || key === "maxPrice" ? undefined : undefined,
+      specialization: specialization || undefined,
     }));
     setOffset(0);
-  }
+  }, [specialization]);
 
-  function clearPriceFilter() {
-    setFilters((prev) => ({ ...prev, minPrice: undefined, maxPrice: undefined }));
+  useEffect(() => {
+    setSelectedConditions(
+      conditions
+        ? conditions
+            .split(",")
+            .map((c) => c.trim())
+            .filter(Boolean)
+        : []
+    );
     setOffset(0);
-  }
+  }, [conditions]);
 
-  // ── Expert request apply ──────────────────────────────────────────────────
-  async function handleApplyToRequest(requestId: string) {
-    try {
-      await applyToRequest({
-        requestId: requestId as any,
-        coverLetter: "I am interested in this expert request.",
-      });
-    } catch {
-      // silently fail — real validation handled in Phase 9 form
+  const result = useQuery(api.bookingSubscribers.getProvidersWithPagination, {
+    searchTerm: searchTerm || undefined,
+    specialization: filters.specialization,
+    conditionCategories:
+      selectedConditions.length > 0 ? selectedConditions : undefined,
+    jobTitle: filters.jobTitle,
+    minPrice: filters.minPrice,
+    maxPrice: filters.maxPrice,
+    offset: 0,
+    limit: offset + LIMIT,
+  });
+
+  const isLoading = result === undefined;
+  const providers = result?.providers ?? [];
+  const hasMore = result?.hasMore ?? false;
+
+  const activeSpecialty = filters.specialization || "General Practice";
+  const thumbnailSource =
+    SPECIALTY_IMAGE_MAP[activeSpecialty.toLowerCase()] ??
+    SPECIALTY_IMAGE_MAP["general practice"];
+
+  const headingTitle =
+    selectedConditions.length > 0
+      ? selectedConditions.join(" · ")
+      : searchTerm
+      ? `Results for "${searchTerm}"`
+      : activeSpecialty;
+
+  const handleBack = () => {
+    if (specialization) {
+      router.replace({
+        pathname: "/(tabs)/booking/categories",
+        params: { specialty: specialization },
+      } as any);
+    } else {
+      router.replace("/(tabs)/booking" as any);
     }
-  }
+  };
 
-  // ─── Render ───────────────────────────────────────────────────────────────
   return (
     <AppBackground>
-      <ScreenHeader
-        title="Find Providers"
-        onBack={() => router.replace("/(tabs)/booking" as any)}
-        trailing={
-          <TouchableOpacity
-            onPress={() => setFiltersVisible(true)}
-            accessibilityRole="button"
-            accessibilityLabel="Open filters"
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            style={styles.filterIconWrap}
-          >
-            <Ionicons
-              name="options-outline"
-              size={22}
-              color={activeFilterCount > 0 ? Colors.actionPrimary : Colors.iconPrimary}
-            />
-            {activeFilterCount > 0 && (
-              <View style={styles.filterBadge}>
-                <Text style={styles.filterBadgeText} allowFontScaling={false}>
-                  {activeFilterCount}
+      <View style={styles.container}>
+        <TopNav variant="feed" feedLabel="BOOKING" />
+
+        <FlatList
+          data={providers}
+          keyExtractor={(item) => item.subscriber._id}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={[
+            styles.listContent,
+            { paddingBottom: tabBarHeight + 24 },
+          ]}
+          ListFooterComponentStyle={styles.footerContainer}
+          onEndReachedThreshold={0.3}
+          onEndReached={() => {
+            if (hasMore && !isLoading) setOffset((o) => o + LIMIT);
+          }}
+          ListHeaderComponent={
+            <View>
+              {/* Back arrow + Book a Doctor | Specialty Name & Thumbnail */}
+              <View style={styles.topHeaderRow}>
+                <View style={styles.topHeaderLeft}>
+                  <TouchableOpacity
+                    onPress={handleBack}
+                    style={styles.backBtn}
+                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Go back"
+                  >
+                    <Ionicons name="arrow-back" size={24} color="#FFFFFF" />
+                  </TouchableOpacity>
+                  <Text style={styles.bookADoctorText} allowFontScaling={false}>
+                    Book a Doctor
+                  </Text>
+                </View>
+
+                <View style={styles.topHeaderRight}>
+                  <Text
+                    style={styles.specialtyTitle}
+                    numberOfLines={1}
+                    allowFontScaling={false}
+                  >
+                    {activeSpecialty}
+                  </Text>
+                  <View style={styles.thumbWrap}>
+                    <Image
+                      source={thumbnailSource}
+                      style={styles.thumbImage}
+                      resizeMode="contain"
+                    />
+                  </View>
+                </View>
+              </View>
+
+              {/* Selected Condition / Category Heading + Subtitle */}
+              <View style={styles.conditionBlock}>
+                <Text style={styles.conditionTitle} allowFontScaling={false}>
+                  {headingTitle}
+                </Text>
+                <Text style={styles.conditionSubtitle} allowFontScaling={false}>
+                  Find a trusted health care provider for your needs
                 </Text>
               </View>
-            )}
-          </TouchableOpacity>
-        }
-      />
 
-      <FlatList
-        data={providers}
-        keyExtractor={(item) => item.subscriber._id}
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.listContent}
-        onEndReachedThreshold={0.3}
-        onEndReached={() => {
-          if (hasMore && !isLoading) setOffset((o) => o + LIMIT);
-        }}
-        ListHeaderComponent={
-          <MobileCard>
-            {/* ── Search bar ──────────────────────────────────── */}
-            <View style={styles.searchWrap}>
-              <View style={styles.searchBar}>
-                <Ionicons
-                  name="search-outline"
-                  size={18}
-                  color={Colors.iconSecondary}
-                />
-                <TextInput
-                  style={styles.searchInput}
-                  placeholder="Search by name, skill, or specialization…"
-                  placeholderTextColor={Colors.textDisabled}
-                  value={searchTerm}
-                  onChangeText={handleSearchChange}
-                  returnKeyType="search"
-                  autoCapitalize="none"
-                  accessibilityLabel="Search providers"
-                  selectionColor={Colors.actionPrimary}
-                />
-                {searchTerm.length > 0 && (
-                  <TouchableOpacity
-                    onPress={() => {
-                      setSearchTerm("");
-                      setDebounced("");
-                      setOffset(0);
-                    }}
-                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                    accessibilityRole="button"
-                    accessibilityLabel="Clear search"
-                  >
-                    <Ionicons
-                      name="close-circle"
-                      size={18}
-                      color={Colors.iconSecondary}
-                    />
-                  </TouchableOpacity>
-                )}
-              </View>
-              <TouchableOpacity
-                style={[
-                  styles.filterBtn,
-                  activeFilterCount > 0 && styles.filterBtnActive,
-                ]}
-                onPress={() => setFiltersVisible(true)}
-                activeOpacity={0.82}
-                accessibilityRole="button"
-                accessibilityLabel="Open filters"
-              >
-                <Ionicons
-                  name="options-outline"
-                  size={18}
-                  color={
-                    activeFilterCount > 0
-                      ? Colors.actionPrimary
-                      : Colors.iconSecondary
-                  }
-                />
-              </TouchableOpacity>
+              {/* Loading / Empty states */}
+              {isLoading && (
+                <View style={styles.loadingWrap}>
+                  <ActivityIndicator color="#00E600" size="small" />
+                </View>
+              )}
+
+              {!isLoading && providers.length === 0 && (
+                <View style={styles.emptyWrap}>
+                  <Ionicons name="search-outline" size={36} color="#559EFD" />
+                  <Text style={styles.emptyTitle} allowFontScaling={false}>
+                    No providers found
+                  </Text>
+                  <Text style={styles.emptySub} allowFontScaling={false}>
+                    Try selecting different categories or seeding providers from Admin.
+                  </Text>
+                </View>
+              )}
             </View>
+          }
+          renderItem={({ item }) => {
+            const name =
+              item.profile?.name ||
+              item.profile?.username ||
+              item.subscriber.jobTitle ||
+              "Specialist";
+            const experience = extractExperience(
+              item.subscriber.aboutUser,
+              item.subscriber.jobTitle
+            );
+            const location =
+              item.subscriber.practiceLocation || item.subscriber.specialization;
+            const avatarUri = item.profile?.avatarUrl;
 
-            {/* ── Active filter chips ──────────────────────────── */}
-            {activeFilterCount > 0 && (
-              <View style={styles.activeChips}>
-                {filters.specialization && (
-                  <TouchableOpacity
-                    style={styles.chip}
-                    onPress={() => clearFilter("specialization")}
-                    activeOpacity={0.8}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Remove specialization filter: ${filters.specialization}`}
-                  >
-                    <Text style={styles.chipText} allowFontScaling={false}>
-                      {filters.specialization}
-                    </Text>
-                    <Ionicons name="close" size={11} color={Colors.actionPrimary} />
-                  </TouchableOpacity>
-                )}
-                {filters.jobTitle && (
-                  <TouchableOpacity
-                    style={styles.chip}
-                    onPress={() => clearFilter("jobTitle")}
-                    activeOpacity={0.8}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Remove job title filter: ${filters.jobTitle}`}
-                  >
-                    <Text style={styles.chipText} allowFontScaling={false}>
-                      {filters.jobTitle}
-                    </Text>
-                    <Ionicons name="close" size={11} color={Colors.actionPrimary} />
-                  </TouchableOpacity>
-                )}
-                {(filters.minPrice !== undefined ||
-                  filters.maxPrice !== undefined) && (
-                  <TouchableOpacity
-                    style={styles.chip}
-                    onPress={clearPriceFilter}
-                    activeOpacity={0.8}
-                    accessibilityRole="button"
-                    accessibilityLabel="Remove price filter"
-                  >
-                    <Text style={styles.chipText} allowFontScaling={false}>
-                      {filters.minPrice !== undefined && filters.maxPrice !== undefined
-                        ? `$${filters.minPrice}–$${filters.maxPrice}`
-                        : filters.maxPrice !== undefined
-                        ? `Under $${filters.maxPrice}`
-                        : `$${filters.minPrice}+`}
-                    </Text>
-                    <Ionicons name="close" size={11} color={Colors.actionPrimary} />
-                  </TouchableOpacity>
-                )}
-              </View>
-            )}
-
-            {/* ── Results count ────────────────────────────────── */}
-            {!isLoading && (
-              <View style={styles.resultsMeta}>
-                <Text style={styles.resultsText} allowFontScaling={false}>
-                  {totalCount === 0
-                    ? "No providers found"
-                    : `${totalCount} provider${totalCount !== 1 ? "s" : ""}`}
-                </Text>
-              </View>
-            )}
-
-            {/* ── Loading indicator ────────────────────────────── */}
-            {isLoading && (
-              <View style={styles.loadingWrap}>
-                <ActivityIndicator color={Colors.actionPrimary} />
-              </View>
-            )}
-
-            {/* ── Empty state ──────────────────────────────────── */}
-            {!isLoading && providers.length === 0 && (
-              <EmptyStateCard
-                icon="search-outline"
-                title="No providers found"
-                subtitle="Try adjusting your search or filters."
-                style={styles.emptyState}
-              />
-            )}
-          </MobileCard>
-        }
-        renderItem={({ item }) => (
-          <View style={styles.cardPadding}>
-            <ProviderCard
-              provider={item}
-              onPress={() =>
-                router.push(`/(tabs)/booking/${item.subscriber.userId}` as any)
-              }
-            />
-          </View>
-        )}
-        ListFooterComponent={
-          <>
-            {/* Load more indicator */}
-            {hasMore && (
-              <View style={styles.loadMoreWrap}>
-                <ActivityIndicator color={Colors.actionPrimary} size="small" />
-              </View>
-            )}
-
-            {/* ── Events section ────────────────────────────────── */}
-            {events.length > 0 && (
-              <MobileCard style={styles.sectionCard}>
-                <View style={styles.sectionHeader}>
-                  <Text style={styles.sectionTitle}>Upcoming Events</Text>
-                  <Text style={styles.sectionSub}>
-                    Live & audio sessions open to all
-                  </Text>
+            return (
+              <TouchableOpacity
+                style={styles.providerRow}
+                onPress={() =>
+                  router.push(`/(tabs)/booking/${item.subscriber.userId}` as any)
+                }
+                activeOpacity={0.85}
+                accessibilityRole="button"
+                accessibilityLabel={`Book with ${name}`}
+              >
+                {/* Left square-rounded provider photo */}
+                <View style={styles.photoWrap}>
+                  <Image
+                    source={avatarUri ? { uri: avatarUri } : DEFAULT_AVATAR_IMAGE}
+                    style={styles.providerPhoto}
+                    resizeMode="cover"
+                  />
                 </View>
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.eventsScroll}
-                >
-                  {events.map((event) => (
-                    <EventCard
-                      key={event._id}
-                      event={event as EventData}
-                      onPress={() =>
-                        router.push(`/(tabs)/booking/${event._id}` as any)
-                      }
-                    />
-                  ))}
-                </ScrollView>
-              </MobileCard>
-            )}
 
-            {/* ── Expert Requests section ───────────────────────── */}
-            {requests.length > 0 && (
-              <MobileCard style={styles.sectionCard}>
-                <View style={styles.sectionHeader}>
-                  <Text style={styles.sectionTitle}>Expert Requests</Text>
-                  <Text style={styles.sectionSub}>
-                    Open opportunities from circles
-                  </Text>
-                </View>
-                {requests.map((req) => (
-                  <View key={req._id} style={styles.requestCard}>
-                    {/* Title + circle */}
-                    <View style={styles.requestTop}>
-                      <View style={styles.requestTitleBlock}>
-                        <Text
-                          style={styles.requestTitle}
-                          numberOfLines={1}
-                          allowFontScaling={false}
-                        >
-                          {req.title}
-                        </Text>
-                        <Text
-                          style={styles.requestCircle}
-                          numberOfLines={1}
-                          allowFontScaling={false}
-                        >
-                          {req.circle?.name ?? "Circle"}
-                        </Text>
-                      </View>
-                      <View style={styles.requestAmountWrap}>
-                        <Text style={styles.requestAmount} allowFontScaling={false}>
-                          {req.agreedCurrency} {req.agreedAmount}
-                        </Text>
-                        {req.duration && (
-                          <Text style={styles.requestDuration} allowFontScaling={false}>
-                            {req.duration} min
-                          </Text>
-                        )}
-                      </View>
-                    </View>
-
-                    {/* Description */}
+                {/* Right sky-blue info card */}
+                <View style={styles.providerCard}>
+                  <View style={styles.providerInfo}>
                     <Text
-                      style={styles.requestDesc}
-                      numberOfLines={2}
+                      style={styles.providerName}
+                      numberOfLines={1}
                       allowFontScaling={false}
                     >
-                      {req.description}
+                      {name}
                     </Text>
-
-                    {/* Tags */}
-                    {req.tags && req.tags.length > 0 && (
-                      <View style={styles.requestTags}>
-                        {req.tags.slice(0, 3).map((tag: string) => (
-                          <View key={tag} style={styles.requestTag}>
-                            <Text
-                              style={styles.requestTagText}
-                              allowFontScaling={false}
-                            >
-                              {tag}
-                            </Text>
-                          </View>
-                        ))}
-                      </View>
-                    )}
-
-                    {/* Footer: apps + apply btn */}
-                    <View style={styles.requestFooter}>
-                      <View style={styles.requestAppsInfo}>
-                        <Ionicons
-                          name="people-outline"
-                          size={12}
-                          color={Colors.iconSecondary}
-                        />
-                        <Text style={styles.requestAppsText} allowFontScaling={false}>
-                          {req.applicationCount} applicant
-                          {req.applicationCount !== 1 ? "s" : ""}
-                        </Text>
-                      </View>
-
-                      {req.userHasApplied ? (
-                        <View style={styles.appliedBadge}>
-                          <Ionicons
-                            name="checkmark-circle-outline"
-                            size={12}
-                            color={Colors.statusSuccess}
-                          />
-                          <Text
-                            style={styles.appliedText}
-                            allowFontScaling={false}
-                          >
-                            Applied
-                          </Text>
-                        </View>
-                      ) : (
-                        <TouchableOpacity
-                          style={styles.applyBtn}
-                          onPress={() => handleApplyToRequest(req._id)}
-                          activeOpacity={0.82}
-                          accessibilityRole="button"
-                          accessibilityLabel={`Apply to ${req.title}`}
-                        >
-                          <Text
-                            style={styles.applyBtnText}
-                            allowFontScaling={false}
-                          >
-                            Apply
-                          </Text>
-                        </TouchableOpacity>
-                      )}
-                    </View>
+                    <Text
+                      style={styles.providerMeta}
+                      numberOfLines={1}
+                      allowFontScaling={false}
+                    >
+                      {experience}
+                    </Text>
+                    <Text
+                      style={styles.providerMeta}
+                      numberOfLines={1}
+                      allowFontScaling={false}
+                    >
+                      {location}
+                    </Text>
                   </View>
-                ))}
-              </MobileCard>
-            )}
+                  <Ionicons name="arrow-forward" size={18} color="#0B2253" />
+                </View>
+              </TouchableOpacity>
+            );
+          }}
+          ListFooterComponent={
+            <View>
+              {hasMore && (
+                <View style={styles.loadMoreWrap}>
+                  <ActivityIndicator color="#00E600" size="small" />
+                </View>
+              )}
 
-            <View style={{ height: spacing.scrollBottomPadding }} />
-          </>
-        }
-      />
+              {/* Bottom Promo Card (bottomCard.png) */}
+              <TouchableOpacity
+                style={styles.bottomCardWrap}
+                onPress={() => setFiltersVisible(true)}
+                activeOpacity={0.9}
+                accessibilityRole="button"
+                accessibilityLabel="Filter or book a session today"
+              >
+                <ImageBackground
+                  source={BOTTOM_CARD_IMAGE}
+                  style={styles.bottomCardBg}
+                  imageStyle={styles.bottomCardImage}
+                  resizeMode="cover"
+                >
+                  <View style={styles.bottomCardTextCol}>
+                    <Text style={styles.bottomCardBody} allowFontScaling={false}>
+                      Quality health care closer{"\n"}
+                      to you at your finger tips.{"\n"}
+                      speak to a certified health care{"\n"}
+                      provider today.
+                    </Text>
+                    <Text style={styles.bottomCardCta} allowFontScaling={false}>
+                      BOOK A SESSION TODAY
+                    </Text>
+                  </View>
+                </ImageBackground>
+              </TouchableOpacity>
+            </View>
+          }
+        />
 
-      {/* ── Filter bottom sheet ──────────────────────────────────────── */}
-      <ProviderFilters
-        visible={filtersVisible}
-        onClose={() => setFiltersVisible(false)}
-        filters={filters}
-        onApply={handleApplyFilters}
-      />
+        <ProviderFilters
+          visible={filtersVisible}
+          onClose={() => setFiltersVisible(false)}
+          filters={filters}
+          onApply={(f) => {
+            setFilters(f);
+            setOffset(0);
+          }}
+        />
+      </View>
     </AppBackground>
   );
 }
 
-// ─── Styles ───────────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    width: "100%",
+  },
   listContent: {
-    paddingBottom: 0,
+    flexGrow: 1,
+    paddingHorizontal: 22,
+    paddingTop: 4,
   },
-
-  // Filter icon in header
-  filterIconWrap: {
-    position: "relative",
+  footerContainer: {
+    flex: 1,
+    justifyContent: "flex-end",
+    marginTop: 24,
   },
-  filterBadge: {
-    position: "absolute",
-    top: -4,
-    right: -4,
-    width: 16,
-    height: 16,
-    borderRadius: 8,
-    backgroundColor: Colors.actionPrimary,
+  topHeaderRow: {
+    flexDirection: "row",
     alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 4,
+  },
+  topHeaderLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  backBtn: {
+    width: 32,
+    height: 36,
+    alignItems: "flex-start",
     justifyContent: "center",
   },
-  filterBadgeText: {
-    fontSize: 9,
+  bookADoctorText: {
+    fontFamily: "Roboto_700Bold",
+    fontSize: 18,
     fontWeight: "700",
     color: "#FFFFFF",
   },
-
-  // Search bar
-  searchWrap: {
-    flexDirection: "row",
-    gap: spacing.space2,
-    paddingHorizontal: spacing.space4,
-    paddingTop: spacing.space4,
-    paddingBottom: spacing.space3,
-  },
-  searchBar: {
-    flex: 1,
-    height: 46,
-    borderRadius: radius.radiusFull,
-    backgroundColor: Colors.bgElevated,
-    borderWidth: 1,
-    borderColor: Colors.borderSubtle,
+  topHeaderRight: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: spacing.space4,
-    gap: spacing.space2,
-  },
-  searchInput: {
+    gap: 8,
     flex: 1,
-    ...typeScale.bodyMD,
-    color: Colors.textPrimary,
+    justifyContent: "flex-end",
+  },
+  specialtyTitle: {
+    fontFamily: "Roboto_700Bold",
+    fontSize: 18,
+    fontWeight: "700",
+    color: "#00E600",
+    flexShrink: 1,
+    textAlign: "right",
+  },
+  thumbWrap: {
+    width: 54,
+    height: 60,
+    borderRadius: 10,
+    overflow: "hidden",
+  },
+  thumbImage: {
+    width: "100%",
     height: "100%",
   },
-  filterBtn: {
-    width: 46,
-    height: 46,
-    borderRadius: radius.radiusFull,
-    backgroundColor: Colors.bgElevated,
-    borderWidth: 1,
-    borderColor: Colors.borderSubtle,
-    alignItems: "center",
-    justifyContent: "center",
-    flexShrink: 0,
-  },
-  filterBtnActive: {
-    backgroundColor: Colors.bgPrimaryMid,
-    borderColor: Colors.borderFilled,
-  },
-
-  // Active filter chips
-  activeChips: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: spacing.space2,
-    paddingHorizontal: spacing.space4,
-    paddingBottom: spacing.space3,
-  },
-  chip: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: radius.radiusFull,
-    backgroundColor: Colors.bgPrimaryMid,
-    borderWidth: 1,
-    borderColor: Colors.borderFilled,
-  },
-  chipText: {
-    fontSize: 11,
-    fontWeight: "600",
-    color: Colors.actionPrimary,
-  },
-
-  // Results meta
-  resultsMeta: {
-    paddingHorizontal: spacing.space4,
-    paddingBottom: spacing.space3,
-  },
-  resultsText: {
-    ...typeScale.caption,
-    color: Colors.textMuted,
-  },
-
-  // Loading
-  loadingWrap: {
-    paddingVertical: spacing.space6,
-    alignItems: "center",
-  },
-  loadMoreWrap: {
-    paddingVertical: spacing.space4,
-    alignItems: "center",
-  },
-
-  // Empty state
-  emptyState: {
-    paddingVertical: spacing.space10,
-  },
-
-  // Provider card container (adds horizontal padding)
-  cardPadding: {
-    paddingHorizontal: spacing.space4,
-  },
-
-  // Section cards (events, requests)
-  sectionCard: {
-    marginTop: 0,
-  },
-  sectionHeader: {
-    paddingHorizontal: spacing.space4,
-    paddingTop: spacing.space4,
-    paddingBottom: spacing.space3,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.borderSubtle,
-    marginBottom: spacing.space3,
-  },
-  sectionTitle: {
-    ...typeScale.headingSM,
-    color: Colors.textPrimary,
-  },
-  sectionSub: {
-    ...typeScale.caption,
-    color: Colors.textMuted,
+  conditionBlock: {
+    marginBottom: 16,
     marginTop: 2,
   },
-
-  // Events horizontal scroll
-  eventsScroll: {
-    paddingHorizontal: spacing.space4,
-    paddingBottom: spacing.space4,
-  },
-
-  // Expert request cards
-  requestCard: {
-    marginHorizontal: spacing.space4,
-    marginBottom: spacing.space3,
-    padding: spacing.space4,
-    backgroundColor: Colors.bgElevated,
-    borderRadius: radius.radiusMD,
-    borderWidth: 1,
-    borderColor: Colors.borderSubtle,
-  },
-  requestTop: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: spacing.space3,
-    marginBottom: spacing.space2,
-  },
-  requestTitleBlock: {
-    flex: 1,
-    gap: 2,
-  },
-  requestTitle: {
-    ...typeScale.headingSM,
-    fontSize: 13,
-    color: Colors.textPrimary,
-  },
-  requestCircle: {
-    ...typeScale.caption,
-    color: Colors.textMuted,
-  },
-  requestAmountWrap: {
-    alignItems: "flex-end",
-    flexShrink: 0,
-    gap: 2,
-  },
-  requestAmount: {
-    ...typeScale.labelSM,
+  conditionTitle: {
+    fontFamily: "Roboto_700Bold",
+    fontSize: 18,
     fontWeight: "700",
-    color: Colors.statusSuccess,
+    color: "#FFFFFF",
+    lineHeight: 24,
   },
-  requestDuration: {
-    ...typeScale.caption,
-    color: Colors.textMuted,
-  },
-  requestDesc: {
-    ...typeScale.bodySM,
+  conditionSubtitle: {
+    fontFamily: "Roboto_400Regular",
     fontSize: 12,
-    color: Colors.textMuted,
-    lineHeight: 17,
-    marginBottom: spacing.space2,
+    color: "#B4C2D9",
+    marginTop: 2,
   },
-  requestTags: {
+  loadingWrap: {
+    paddingVertical: 32,
+    alignItems: "center",
+  },
+  emptyWrap: {
+    alignItems: "center",
+    paddingVertical: 36,
+    paddingHorizontal: 16,
+    gap: 8,
+  },
+  emptyTitle: {
+    fontFamily: "Roboto_700Bold",
+    fontSize: 16,
+    fontWeight: "700",
+    color: "#FFFFFF",
+  },
+  emptySub: {
+    fontFamily: "Roboto_400Regular",
+    fontSize: 12.5,
+    color: "#B4C2D9",
+    textAlign: "center",
+  },
+  providerRow: {
     flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 4,
-    marginBottom: spacing.space3,
+    alignItems: "center",
+    gap: 10,
+    marginBottom: 12,
   },
-  requestTag: {
-    backgroundColor: Colors.bgPrimarySubtle,
-    borderRadius: radius.radiusFull,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
+  photoWrap: {
+    width: 56,
+    height: 56,
+    borderRadius: 8,
+    overflow: "hidden",
+    backgroundColor: "#0E2963",
   },
-  requestTagText: {
-    fontSize: 9,
-    fontWeight: "500",
-    color: Colors.actionPrimary,
+  providerPhoto: {
+    width: "100%",
+    height: "100%",
   },
-  requestFooter: {
+  providerCard: {
+    flex: 1,
+    backgroundColor: "#559EFD",
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    minHeight: 56,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
   },
-  requestAppsInfo: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
+  providerInfo: {
+    flex: 1,
+    paddingRight: 8,
   },
-  requestAppsText: {
-    ...typeScale.caption,
-    color: Colors.textMuted,
-  },
-  appliedBadge: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: radius.radiusFull,
-    backgroundColor: Colors.statusSuccessBg,
-  },
-  appliedText: {
-    fontSize: 11,
-    fontWeight: "600",
-    color: Colors.statusSuccess,
-  },
-  applyBtn: {
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderRadius: radius.radiusFull,
-    backgroundColor: Colors.actionPrimary,
-  },
-  applyBtnText: {
-    fontSize: 11,
+  providerName: {
+    fontFamily: "Roboto_700Bold",
+    fontSize: 13.5,
     fontWeight: "700",
-    color: "#FFFFFF",
+    color: "#0B2253",
+  },
+  providerMeta: {
+    fontFamily: "Roboto_400Regular",
+    fontSize: 10.5,
+    color: "#0B2253",
+    marginTop: 1,
+  },
+  loadMoreWrap: {
+    paddingVertical: 16,
+    alignItems: "center",
+  },
+  bottomCardWrap: {
+    borderRadius: 14,
+    overflow: "hidden",
+  },
+  bottomCardBg: {
+    width: "100%",
+    minHeight: 132,
+    justifyContent: "center",
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+  },
+  bottomCardImage: {
+    borderRadius: 14,
+  },
+  bottomCardTextCol: {
+    maxWidth: "62%",
+  },
+  bottomCardBody: {
+    fontFamily: "Roboto_400Regular",
+    fontSize: 11.5,
+    lineHeight: 15.5,
+    color: "#0B2253",
+  },
+  bottomCardCta: {
+    fontFamily: "Roboto_700Bold",
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#0B2253",
+    marginTop: 8,
+    letterSpacing: 0.3,
   },
 });

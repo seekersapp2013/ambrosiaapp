@@ -21,11 +21,11 @@ function RedirectToSignIn() {
 
 // ── Visible tabs config ───────────────────────────────────────────────────────
 const TABS = [
-  { name: "for-you",        label: "For You",  icon: "newspaper-outline"     as const },
-  { name: "learn",          label: "Learn",    icon: "school-outline"        as const },
-  { name: "circle",         label: "Circle",   icon: "people-circle-outline" as const },
-  { name: "wallet",         label: "Wallet",   icon: "wallet-outline"        as const },
-  { name: "booking/index",  label: "Booking",  icon: "calendar-outline"      as const },
+  { name: "for-you",        label: "FOR YOU",  icon: "person"        as const, outlineIcon: "person-outline"        as const },
+  { name: "learn",          label: "LEARN",    icon: "book"          as const, outlineIcon: "book-outline"          as const },
+  { name: "circle",         label: "CIRCLE",   icon: "people-circle" as const, outlineIcon: "people-circle-outline" as const },
+  { name: "wallet",         label: "WALLET",   icon: "wallet"        as const, outlineIcon: "wallet-outline"        as const },
+  { name: "booking/index",  label: "BOOKING",  icon: "calendar"      as const, outlineIcon: "calendar-outline"      as const },
 ] as const;
 
 // ── Hidden routes that should NOT show the tab bar ────────────────────────────
@@ -52,13 +52,12 @@ function CardTabBar({ state, descriptors, navigation }: any) {
   const cardWidth = Math.min(screenWidth - cardPadding * 2, cardMaxWidth);
   const sideOffset = (screenWidth - cardWidth) / 2;
 
-  // Theme-aware bar background + border
-  // Dark:  distinct dark navy + stronger crimson top border
-  // Light: pure white + neutral hairline + soft upward shadow
-  const barBg          = C.bgTabBar;
-  const barBorderColor = C.borderTabBar;
-  const barShadowColor = C.isDark ? "#C62229" : "#000000";
-  const barShadowOpacity = C.isDark ? 0.15 : 0.06;
+  // Theme-aware bar background + border:
+  // Deep navy with subtle blue border matching the brand design guide
+  const barBg          = C.isDark ? "#0A1938" : C.bgTabBar;
+  const barBorderColor = C.isDark ? "rgba(44, 91, 168, 0.4)" : C.borderTabBar;
+  const barShadowColor = "#000000";
+  const barShadowOpacity = 0.25;
 
   const barStyle = [
     tabStyles.barBase,
@@ -116,6 +115,8 @@ function renderItems(state: any, navigation: any, C: ReturnType<typeof useColors
   );
 
   const history = useNavigationHistory();
+  const activeColor = "#FFFFFF";
+  const inactiveColor = "#3890F6"; // Vibrant blue matching exact Figma tab bar
 
   return visibleRoutes.map((route: any) => {
     const tabConfig = TABS.find((t) => t.name === route.name)!;
@@ -142,12 +143,20 @@ function renderItems(state: any, navigation: any, C: ReturnType<typeof useColors
         <Ionicons
           name={tabConfig.icon}
           size={22}
-          color={isFocused ? C.iconAccent : C.iconDisabled}
+          color={isFocused ? activeColor : inactiveColor}
+          style={{ zIndex: 1 }}
         />
-        <Text style={[tabStyles.label, { color: isFocused ? C.iconAccent : C.iconDisabled }]}>
+        <Text
+          style={[
+            tabStyles.label,
+            {
+              color: isFocused ? activeColor : inactiveColor,
+              fontWeight: isFocused ? "700" : "600",
+            },
+          ]}
+        >
           {tabConfig.label}
         </Text>
-        {isFocused && <View style={[tabStyles.activeDot, { backgroundColor: C.iconAccent }]} />}
       </TouchableOpacity>
     );
   });
@@ -175,19 +184,25 @@ const tabStyles = StyleSheet.create({
     justifyContent: "center",
     gap: 3,
     position: "relative",
+    paddingVertical: 4,
+    borderRadius: 10,
+  },
+  // Navy elevated block that sits behind the active tab's icon + label
+  activeBlock: {
+    position:     "absolute",
+    top:          0,
+    left:         4,
+    right:        4,
+    bottom:       0,
+    borderRadius: 10,
+    zIndex:       0,
   },
   label: {
-    fontSize: 11,
-    fontWeight: "500",
+    fontSize: 10,
+    fontWeight: "600",
+    letterSpacing: 0.8,
+    zIndex: 1,
     // color set dynamically
-  },
-  activeDot: {
-    position: "absolute",
-    top: -9,
-    width: 20,
-    height: 2,
-    borderRadius: 1,
-    // backgroundColor set dynamically
   },
 });
 
@@ -221,6 +236,7 @@ export default function TabsLayout() {
           <Tabs.Screen name="booking/history"         options={{ href: null, headerShown: false }} />
           <Tabs.Screen name="booking/new"             options={{ href: null, headerShown: false }} />
           <Tabs.Screen name="booking/providers"       options={{ href: null, headerShown: false }} />
+          <Tabs.Screen name="booking/categories"      options={{ href: null, headerShown: false }} />
           <Tabs.Screen name="booking/settings"        options={{ href: null, headerShown: false }} />
           <Tabs.Screen name="booking/provider-signup" options={{ href: null, headerShown: false }} />
           <Tabs.Screen name="booking/events"          options={{ href: null, headerShown: false }} />

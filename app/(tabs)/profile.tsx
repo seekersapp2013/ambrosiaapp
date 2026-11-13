@@ -7,7 +7,7 @@ import {
 import { useQuery, useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
-import { useRouter } from "expo-router";
+import { useRouter, useLocalSearchParams } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
 import * as SecureStore from "expo-secure-store";
 import { Ionicons } from "@expo/vector-icons";
@@ -30,8 +30,9 @@ import { AppInput, TextareaInput } from "@/components/ui/Input";
 import { SettingsRow, EmptyStateCard } from "@/components/ui/Card";
 import { BottomSheet } from "@/components/ui/BottomSheet";
 import { SectionDivider } from "@/components/ui/Badge";
-import { MobileCard } from "@/components/MobileCard";
 import { KYCProgressCard } from "@/components/ui/KYCProgressCard";
+import { SignatureProviderCard } from "@/components/booking/SignatureProviderCard";
+import { LinearGradient } from "expo-linear-gradient";
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
 
@@ -351,6 +352,11 @@ export default function ProfileTab() {
   const insets = useSafeAreaInsets();
   const { signOut } = useAuthActions();
 
+  const { userId: paramUserId } = useLocalSearchParams<{ userId?: string }>();
+  const currentUser = useQuery(api.users.viewer);
+  const isOwnProfile = !paramUserId || paramUserId === currentUser?._id;
+
+  // Personal queries (active when viewing own profile)
   const profileRaw = useQuery(api.profiles.getMyProfile);
   const profile = profileRaw as ProfileData | null | undefined;
   const updateProfile = useMutation(api.profiles.updateProfile);
@@ -376,10 +382,54 @@ export default function ProfileTab() {
   const deleteArticle = useMutation(api.articles.deleteArticle);
   const deleteProfilePicture = useMutation(api.profiles.deleteProfilePicture);
 
+  // Public provider queries (active when viewing another provider's profile)
+  const publicProfile = useQuery(
+    api.profiles.getProfileByUserId,
+    !isOwnProfile && paramUserId ? { userId: paramUserId as Id<"users"> } : "skip"
+  );
+  const providerArticles = useQuery(
+    api.articles.getArticlesByAuthor,
+    !isOwnProfile && paramUserId ? { authorId: paramUserId as Id<"users"> } : "skip"
+  );
+  const providerReels = useQuery(
+    api.reels.getReelsByAuthor,
+    !isOwnProfile && paramUserId ? { authorId: paramUserId as Id<"users"> } : "skip"
+  );
+  const providerFollowers = useQuery(
+    api.follows.getFollowers,
+    !isOwnProfile && paramUserId ? { userId: paramUserId as Id<"users"> } : "skip"
+  );
+  const providerFollowing = useQuery(
+    api.follows.getFollowing,
+    !isOwnProfile && paramUserId ? { userId: paramUserId as Id<"users"> } : "skip"
+  );
+  const followUser = useMutation(api.follows.followUser);
+  const [followPending, setFollowPending] = useState(false);
+
+  const viewedUserId = isOwnProfile ? currentUser?._id : (paramUserId as Id<"users"> | undefined);
+  const userCircles = useQuery(
+    api.circles.getCirclesByUserId,
+    viewedUserId ? { userId: viewedUserId } : "skip"
+  );
+
+  const handleToggleFollow = async () => {
+    if (followPending || !paramUserId) return;
+    setFollowPending(true);
+    try {
+      await followUser({ followingId: paramUserId as Id<"users"> });
+    } catch (err: any) {
+      Alert.alert("Error", err?.message ?? "Could not update follow status.");
+    } finally {
+      setFollowPending(false);
+    }
+  };
+
   React.useEffect(() => {
-    // Auto-ensure first user admin role is set up when profile mounts
-    setupModeration().catch(() => {});
-  }, []);
+    if (isOwnProfile) {
+      // Auto-ensure first user admin role is set up when own profile mounts
+      setupModeration().catch(() => {});
+    }
+  }, [isOwnProfile]);
 
   const [activeTab, setActiveTab] = useState<ProfileTab>("posts");
   const [isEditing, setIsEditing] = useState(false);
@@ -394,12 +444,12 @@ export default function ProfileTab() {
   const [showSignOutSheet, setShowSignOutSheet] = useState(false);
 
   React.useEffect(() => {
-    if (profile) {
+    if (isOwnProfile && profile) {
       setDisplayName(profile.name || "");
       setBio(profile.bio || "");
       setInterests(profile.interests || []);
     }
-  }, [profile]);
+  }, [isOwnProfile, profile]);
 
   const toggleInterest = (interest: string) =>
     setInterests((prev) =>
@@ -538,52 +588,150 @@ export default function ProfileTab() {
     ]);
   };
 
-  if (profile === undefined) return <AppLoader />;
-  if (profile === null) {
+  const activeProfile = (isOwnProfile ? profile : publicProfile) as any;
+  const isProfileLoading = isOwnProfile ? profile === undefined : publicProfile === undefined;
+
+  if (isProfileLoading) return <AppLoader />;
+  if (!activeProfile) {
     return (
       <AppBackground style={styles.centered}>
-        <Text style={[styles.mutedText, { color: C.textMuted }]}>No profile found. Please sign in again.</Text>
+        <TopNav showBackButton={!isOwnProfile} onBack={() => router.back()} feedLabel="PROFILE" />
+        <View style={{ flex: 1, justifyContent: "center", alignItems: "center", padding: 20 }}>
+          <Text style={[styles.mutedText, { color: C.textMuted }]}>
+            {isOwnProfile ? "No profile found. Please sign in again." : "Profile not found."}
+          </Text>
+        </View>
       </AppBackground>
     );
   }
 
+  const avatarUri = isOwnProfile ? profilePictureUrl : (publicProfile?.avatar || null);
+  const activeSubscription = isOwnProfile ? mySubscription : publicProfile?.subscriber;
+  const activeRoles = isOwnProfile ? myRoles : (publicProfile?.roles || []);
+  const visibleTabs = isOwnProfile ? TABS : TABS.filter((t) => t.key !== "bookmarks");
+
   // ── Tab renderers ─────────────────────────────────────────────────────────
   const renderPosts = () => {
-    if (myArticles === undefined)
+    if (isOwnProfile) {
+      if (myArticles === undefined)
+        return <ActivityIndicator color={C.actionPrimary} style={{ marginTop: 32 }} />;
+      if (!myArticles.length)
+        return <EmptyStateCard icon="document-text-outline" title="No posts yet" subtitle="Your published articles will appear here." style={styles.emptyPad} />;
+      return (
+        <View style={styles.listGap}>
+          {(myArticles as any[]).map((article) => (
+            <TouchableOpacity
+              key={article._id}
+              style={[styles.postCard, { backgroundColor: C.bgSurface, borderColor: C.borderSubtle }]}
+              onPress={() => router.push({ pathname: "/(tabs)/article-viewer", params: { articleId: article._id } } as any)}
+              activeOpacity={0.85}
+            >
+              {article.coverImage
+                ? <Image source={{ uri: article.coverImage }} style={styles.postThumb} resizeMode="cover" accessible={false} />
+                : <View style={[styles.postThumb, styles.postThumbPlaceholder, { backgroundColor: C.bgElevated }]}><Ionicons name="document-text-outline" size={22} color={C.iconSecondary} /></View>
+              }
+              <View style={styles.postInfo}>
+                <View style={styles.postTitleRow}>
+                  <Text style={[styles.postTitle, { color: C.textPrimary }]} numberOfLines={2} allowFontScaling={true}>{article.title}</Text>
+                  <Pressable onPress={() => handleDeleteArticle(article._id)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }} accessibilityRole="button" accessibilityLabel="Delete article">
+                    <Ionicons name="trash-outline" size={15} color={C.statusDanger} />
+                  </Pressable>
+                </View>
+                {article.tags?.length > 0 && (
+                  <View style={styles.tagRow}>
+                    {(article.tags as string[]).slice(0, 2).map((tag: string) => (
+                      <View key={tag} style={[styles.tagChip, { backgroundColor: C.statusInfoBg }]}>
+                        <Text style={[styles.tagChipText, { color: C.statusInfo }]} allowFontScaling={false}>{tag}</Text>
+                      </View>
+                    ))}
+                  </View>
+                )}
+                <View style={styles.postMeta}>
+                  <Ionicons name="eye-outline" size={12} color={C.iconDisabled} />
+                  <Text style={[styles.postMetaText, { color: C.textDisabled }]} allowFontScaling={false}>{article.views ?? 0} views</Text>
+                </View>
+              </View>
+            </TouchableOpacity>
+          ))}
+        </View>
+      );
+    }
+
+    // Public Provider posts (Articles + Reels)
+    const articlesLoading = providerArticles === undefined;
+    const reelsLoading = providerReels === undefined;
+    if (articlesLoading || reelsLoading) {
       return <ActivityIndicator color={C.actionPrimary} style={{ marginTop: 32 }} />;
-    if (!myArticles.length)
-      return <EmptyStateCard icon="document-text-outline" title="No posts yet" subtitle="Your published articles will appear here." style={styles.emptyPad} />;
+    }
+
+    const combinedPosts = [
+      ...(providerArticles || []).map((a: any) => ({ ...a, postType: "article" })),
+      ...(providerReels || []).map((r: any) => ({ ...r, postType: "reel" })),
+    ].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+    if (!combinedPosts.length) {
+      return (
+        <EmptyStateCard
+          icon="document-text-outline"
+          title="No content yet"
+          subtitle="This creator hasn't published any articles or pulses yet."
+          style={styles.emptyPad}
+        />
+      );
+    }
+
     return (
       <View style={styles.listGap}>
-        {(myArticles as any[]).map((article) => (
-          <View key={article._id} style={[styles.postCard, { backgroundColor: C.bgSurface, borderColor: C.borderSubtle }]}>
-            {article.coverImage
-              ? <Image source={{ uri: article.coverImage }} style={styles.postThumb} resizeMode="cover" accessible={false} />
-              : <View style={[styles.postThumb, styles.postThumbPlaceholder, { backgroundColor: C.bgElevated }]}><Ionicons name="document-text-outline" size={22} color={C.iconSecondary} /></View>
-            }
-            <View style={styles.postInfo}>
-              <View style={styles.postTitleRow}>
-                <Text style={[styles.postTitle, { color: C.textPrimary }]} numberOfLines={2} allowFontScaling={true}>{article.title}</Text>
-                <Pressable onPress={() => handleDeleteArticle(article._id)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }} accessibilityRole="button" accessibilityLabel="Delete article">
-                  <Ionicons name="trash-outline" size={15} color={C.statusDanger} />
-                </Pressable>
-              </View>
-              {article.tags?.length > 0 && (
+        {combinedPosts.map((post: any) => {
+          const isReel = post.postType === "reel";
+          return (
+            <TouchableOpacity
+              key={post._id}
+              style={[styles.postCard, { backgroundColor: C.bgSurface, borderColor: C.borderSubtle }]}
+              onPress={() => {
+                if (isReel) {
+                  router.push({ pathname: "/(tabs)/reel-viewer", params: { reelId: post._id } } as any);
+                } else {
+                  router.push({ pathname: "/(tabs)/article-viewer", params: { articleId: post._id } } as any);
+                }
+              }}
+              activeOpacity={0.85}
+            >
+              {post.coverImage || post.thumbnailUrl ? (
+                <Image source={{ uri: post.coverImage || post.thumbnailUrl }} style={styles.postThumb} resizeMode="cover" accessible={false} />
+              ) : (
+                <View style={[styles.postThumb, styles.postThumbPlaceholder, { backgroundColor: C.bgElevated }]}>
+                  <Ionicons name={isReel ? "play-circle-outline" : "document-text-outline"} size={22} color={C.iconSecondary} />
+                </View>
+              )}
+              <View style={styles.postInfo}>
+                <View style={styles.postTitleRow}>
+                  <Text style={[styles.postTitle, { color: C.textPrimary }]} numberOfLines={2} allowFontScaling={true}>
+                    {post.title || post.caption || "Untitled"}
+                  </Text>
+                </View>
                 <View style={styles.tagRow}>
-                  {(article.tags as string[]).slice(0, 2).map((tag: string) => (
+                  <View style={[styles.tagChip, { backgroundColor: isReel ? Colors.palette.primaryCoral + "22" : C.statusInfoBg }]}>
+                    <Text style={[styles.tagChipText, { color: isReel ? Colors.palette.primaryCoral : C.statusInfo }]} allowFontScaling={false}>
+                      {isReel ? "Pulse" : "Article"}
+                    </Text>
+                  </View>
+                  {(post.tags as string[] | undefined)?.slice(0, 2).map((tag: string) => (
                     <View key={tag} style={[styles.tagChip, { backgroundColor: C.statusInfoBg }]}>
                       <Text style={[styles.tagChipText, { color: C.statusInfo }]} allowFontScaling={false}>{tag}</Text>
                     </View>
                   ))}
                 </View>
-              )}
-              <View style={styles.postMeta}>
-                <Ionicons name="eye-outline" size={12} color={C.iconDisabled} />
-                <Text style={[styles.postMetaText, { color: C.textDisabled }]} allowFontScaling={false}>{article.views ?? 0} views</Text>
+                <View style={styles.postMeta}>
+                  <Ionicons name="eye-outline" size={12} color={C.iconDisabled} />
+                  <Text style={[styles.postMetaText, { color: C.textDisabled }]} allowFontScaling={false}>
+                    {post.views ?? 0} views • {timeAgo(post.createdAt || Date.now())}
+                  </Text>
+                </View>
               </View>
-            </View>
-          </View>
-        ))}
+            </TouchableOpacity>
+          );
+        })}
       </View>
     );
   };
@@ -622,37 +770,64 @@ export default function ProfileTab() {
   };
 
   const renderInterests = () => {
-    if (comprehensiveInterests === undefined)
-      return <ActivityIndicator color={C.actionPrimary} style={{ marginTop: 32 }} />;
-    const si = (comprehensiveInterests.dynamicInterests as any)?.socialInteractions;
-    const ci = (comprehensiveInterests.dynamicInterests as any)?.contentInteractions;
-    const bi = (comprehensiveInterests.dynamicInterests as any)?.bookingInteractions;
-    const ni = (comprehensiveInterests.dynamicInterests as any)?.notificationInteractions;
-    const sg = comprehensiveInterests.socialGraph as any;
-    const stats = [
-      { label: "Health Topics",     value: comprehensiveInterests.staticInterests?.length ?? 0, icon: "heart-outline" as const,       color: C.actionPrimary },
-      { label: "Following",         value: si?.followingCount ?? 0,                              icon: "person-add-outline" as const,   color: C.statusInfo },
-      { label: "Followers",         value: si?.followersCount ?? 0,                              icon: "people-outline" as const,       color: Colors.palette.purple },
-      { label: "Content Interests", value: ci?.topContentInterests?.length ?? 0,                 icon: "newspaper-outline" as const,    color: C.statusWarning },
-      { label: "Bookings & Events", value: (bi?.clientBookingsCount ?? 0) + (bi?.providerBookingsCount ?? 0), icon: "calendar-outline" as const, color: C.statusSuccess },
-      { label: "Social Network",    value: sg?.mutualConnections ?? 0,                           icon: "git-network-outline" as const,  color: Colors.palette.primaryCoral },
-      { label: "Engagement",        value: ni?.clickedCount ?? 0,                                icon: "trending-up-outline" as const,  color: C.textGold },
-    ];
+    if (isOwnProfile) {
+      if (comprehensiveInterests === undefined)
+        return <ActivityIndicator color={C.actionPrimary} style={{ marginTop: 32 }} />;
+      const si = (comprehensiveInterests.dynamicInterests as any)?.socialInteractions;
+      const ci = (comprehensiveInterests.dynamicInterests as any)?.contentInteractions;
+      const bi = (comprehensiveInterests.dynamicInterests as any)?.bookingInteractions;
+      const ni = (comprehensiveInterests.dynamicInterests as any)?.notificationInteractions;
+      const sg = comprehensiveInterests.socialGraph as any;
+      const stats = [
+        { label: "Health Topics",     value: comprehensiveInterests.staticInterests?.length ?? 0, icon: "heart-outline" as const,       color: C.actionPrimary },
+        { label: "Following",         value: si?.followingCount ?? 0,                              icon: "person-add-outline" as const,   color: C.statusInfo },
+        { label: "Followers",         value: si?.followersCount ?? 0,                              icon: "people-outline" as const,       color: Colors.palette.purple },
+        { label: "Content Interests", value: ci?.topContentInterests?.length ?? 0,                 icon: "newspaper-outline" as const,    color: C.statusWarning },
+        { label: "Bookings & Events", value: (bi?.clientBookingsCount ?? 0) + (bi?.providerBookingsCount ?? 0), icon: "calendar-outline" as const, color: C.statusSuccess },
+        { label: "Social Network",    value: sg?.mutualConnections ?? 0,                           icon: "git-network-outline" as const,  color: Colors.palette.primaryCoral },
+        { label: "Engagement",        value: ni?.clickedCount ?? 0,                                icon: "trending-up-outline" as const,  color: C.textGold },
+      ];
+      return (
+        <View style={styles.interestsWrap}>
+          <Text style={[styles.sectionLabel, { color: C.textMuted }]} allowFontScaling={false}>Activity Overview</Text>
+          <View style={styles.statsGrid}>
+            {stats.map((s) => (
+              <View key={s.label} style={[styles.statCard, { backgroundColor: C.bgSurface, borderColor: C.borderSubtle }]}>
+                <Ionicons name={s.icon} size={18} color={s.color} />
+                <Text style={[styles.statCardValue, { color: s.color }]} allowFontScaling={false}>{s.value}</Text>
+                <Text style={[styles.statCardLabel, { color: C.textMuted }]} allowFontScaling={true}>{s.label}</Text>
+              </View>
+            ))}
+          </View>
+          <Text style={[styles.interestsFooter, { color: C.textDisabled }]} allowFontScaling={true}>
+            Your interests update automatically based on your activity, helping us surface better content and connections.
+          </Text>
+        </View>
+      );
+    }
+
+    const topics = activeProfile?.interests || [];
+    if (!topics.length) {
+      return (
+        <EmptyStateCard
+          icon="heart-outline"
+          title="No topics listed"
+          subtitle="This provider hasn't selected any health topics yet."
+          style={styles.emptyPad}
+        />
+      );
+    }
+
     return (
       <View style={styles.interestsWrap}>
-        <Text style={[styles.sectionLabel, { color: C.textMuted }]} allowFontScaling={false}>Activity Overview</Text>
-        <View style={styles.statsGrid}>
-          {stats.map((s) => (
-            <View key={s.label} style={[styles.statCard, { backgroundColor: C.bgSurface, borderColor: C.borderSubtle }]}>
-              <Ionicons name={s.icon} size={18} color={s.color} />
-              <Text style={[styles.statCardValue, { color: s.color }]} allowFontScaling={false}>{s.value}</Text>
-              <Text style={[styles.statCardLabel, { color: C.textMuted }]} allowFontScaling={true}>{s.label}</Text>
+        <Text style={[styles.sectionLabel, { color: C.textMuted }]} allowFontScaling={false}>Health Topics & Specialties</Text>
+        <View style={styles.chipsRow}>
+          {topics.map((interest: string) => (
+            <View key={interest} style={[styles.chip, { backgroundColor: C.bgPrimarySubtle, borderColor: C.borderFilled }]}>
+              <Text style={[styles.chipText, { color: C.actionPrimary }]} allowFontScaling={false}>{interest}</Text>
             </View>
           ))}
         </View>
-        <Text style={[styles.interestsFooter, { color: C.textDisabled }]} allowFontScaling={true}>
-          Your interests update automatically based on your activity, helping us surface better content and connections.
-        </Text>
       </View>
     );
   };
@@ -669,26 +844,38 @@ export default function ProfileTab() {
       return <EmptyStateCard icon={emptyIcon} title={emptyTitle} subtitle={emptySub} style={styles.emptyPad} />;
     return (
       <View style={styles.listGap}>
-        {list.map((f) => (
-          <View key={f._id} style={[styles.followRow, { borderBottomColor: C.borderSubtle }]}>
-            <View style={[styles.followAvatar, { backgroundColor: C.bgElevated, borderColor: C.borderSubtle }]}>
-              {f.profile?.avatar
-                ? <Image source={{ uri: f.profile.avatar }} style={styles.followAvatarImg} accessible={false} />
-                : <Ionicons name="person" size={20} color={C.iconSecondary} />}
-            </View>
-            <View style={styles.followInfo}>
-              <Text style={[styles.followName, { color: C.textPrimary }]} numberOfLines={1} allowFontScaling={true}>
-                {f.user?.name || f.profile?.name || "Unknown"}
-              </Text>
-              {f.profile?.username
-                ? <Text style={[styles.followUsername, { color: C.textMuted }]} allowFontScaling={true}>@{f.profile.username}</Text>
-                : null}
-              {f.createdAt
-                ? <Text style={[styles.followTime, { color: C.textDisabled }]} allowFontScaling={false}>{timeAgo(f.createdAt)}</Text>
-                : null}
-            </View>
-          </View>
-        ))}
+        {list.map((f) => {
+          const targetUserId = f.followerId || f.followingId || f.userId;
+          return (
+            <TouchableOpacity
+              key={f._id}
+              style={[styles.followRow, { borderBottomColor: C.borderSubtle }]}
+              onPress={() => {
+                if (targetUserId) {
+                  router.push({ pathname: "/(tabs)/profile", params: { userId: targetUserId } } as any);
+                }
+              }}
+              activeOpacity={0.75}
+            >
+              <View style={[styles.followAvatar, { backgroundColor: C.bgElevated, borderColor: C.borderSubtle }]}>
+                {f.profile?.avatar
+                  ? <Image source={{ uri: f.profile.avatar }} style={styles.followAvatarImg} accessible={false} />
+                  : <Ionicons name="person" size={20} color={C.iconSecondary} />}
+              </View>
+              <View style={styles.followInfo}>
+                <Text style={[styles.followName, { color: C.textPrimary }]} numberOfLines={1} allowFontScaling={true}>
+                  {f.user?.name || f.profile?.name || "Unknown"}
+                </Text>
+                {f.profile?.username
+                  ? <Text style={[styles.followUsername, { color: C.textMuted }]} allowFontScaling={true}>@{f.profile.username}</Text>
+                  : null}
+                {f.createdAt
+                  ? <Text style={[styles.followTime, { color: C.textDisabled }]} allowFontScaling={false}>{timeAgo(f.createdAt)}</Text>
+                  : null}
+              </View>
+            </TouchableOpacity>
+          );
+        })}
       </View>
     );
   };
@@ -696,17 +883,30 @@ export default function ProfileTab() {
   const renderTabContent = () => {
     switch (activeTab) {
       case "posts":     return renderPosts();
-      case "bookmarks": return renderBookmarks();
+      case "bookmarks": return isOwnProfile ? renderBookmarks() : renderPosts();
       case "interests": return renderInterests();
-      case "followers": return renderFollowList(myFollowers as any[], "people-outline", "No followers yet", "When people follow you, they'll appear here.");
-      case "following": return renderFollowList(myFollowing as any[], "person-add-outline", "Not following anyone", "Discover and follow people to see their content.");
+      case "followers":
+        return renderFollowList(
+          (isOwnProfile ? myFollowers : providerFollowers) as any[],
+          "people-outline",
+          "No followers yet",
+          isOwnProfile ? "When people follow you, they'll appear here." : "This user doesn't have any followers yet."
+        );
+      case "following":
+        return renderFollowList(
+          (isOwnProfile ? myFollowing : providerFollowing) as any[],
+          "person-add-outline",
+          "Not following anyone",
+          isOwnProfile ? "Discover and follow people to see their content." : "This user is not following anyone yet."
+        );
     }
   };
 
   // ── Derived role info ─────────────────────────────────────────────────────
-  const isPrimaryAdmin = myRoles?.some((r: any) => r.isPrimaryAdmin);
-  const hasAdminRole = myRoles?.some((r: any) => r.name === "Admin");
-  const roleName = myRoles?.find((r: any) => r.isPrimaryAdmin)?.name ?? myRoles?.[0]?.name;
+  const roleList = (isOwnProfile ? myRoles : (publicProfile?.roles || [])) as any[] | undefined;
+  const isPrimaryAdmin = roleList?.some((r: any) => r.isPrimaryAdmin);
+  const hasAdminRole = roleList?.some((r: any) => r.name === "Admin");
+  const roleName = roleList?.find((r: any) => r.isPrimaryAdmin)?.name ?? roleList?.[0]?.name;
   const roleColor = isPrimaryAdmin
     ? Colors.palette.purple
     : (isAdmin || hasAdminRole)
@@ -721,111 +921,246 @@ export default function ProfileTab() {
         contentContainerStyle={[styles.scrollContent, { paddingBottom: 100 + insets.bottom }]}
         showsVerticalScrollIndicator={false}
       >
-        <MobileCard style={styles.cardOverride}>
         {/* Top nav */}
-        <TopNav hideProfile />
+        <TopNav
+          hideProfile={isOwnProfile}
+          feedLabel={isOwnProfile ? "PROFILE" : "PROVIDER"}
+          showBackButton={!isOwnProfile}
+          onBack={() => router.back()}
+        />
 
-        {/* HERO */}
-        <View style={[styles.hero, { paddingTop: 16, backgroundColor: C.bgBase }]}>
-          <TouchableOpacity
-            style={styles.avatarWrap}
-            onPress={handlePickImage}
-            disabled={isUploadingImage}
-            activeOpacity={0.85}
-            accessibilityRole="button"
-            accessibilityLabel="Change profile picture"
+        {/* HERO — Signature Provider / Profile Card */}
+        <View style={{ paddingHorizontal: 18, paddingTop: 12, paddingBottom: 14 }}>
+          {activeSubscription?.specialization ? (
+            <Text
+              style={{
+                fontFamily: "Roboto_700Bold",
+                fontSize: 20,
+                fontWeight: "700",
+                color: "#00E600",
+                letterSpacing: 0.4,
+                marginBottom: 4,
+              }}
+              allowFontScaling={false}
+            >
+              {activeSubscription.specialization.toUpperCase()}
+            </Text>
+          ) : null}
+
+          <SignatureProviderCard
+            name={activeProfile.name || activeProfile.username || "Ambrosia User"}
+            experience={
+              activeSubscription?.aboutUser?.match(/(\d+\s*yrs?\s*experience)/i)?.[1] ??
+              (activeSubscription ? "Certified Provider" : roleName || "Member")
+            }
+            location={
+              activeSubscription?.practiceLocation ||
+              activeProfile.detectedCountry ||
+              (activeProfile.username ? `@${activeProfile.username}` : null)
+            }
+            rating={(activeSubscription as any)?.averageRating ?? 5}
+            modesLabel={
+              activeSubscription
+                ? (activeSubscription as any).consultationModes?.length === 1
+                  ? (activeSubscription as any).consultationModes[0] === "ONLINE"
+                    ? "Online"
+                    : "In-Person"
+                  : "Online / In-Person"
+                : activeProfile.username
+                ? `@${activeProfile.username}`
+                : "Ambrosia"
+            }
+            roleLabel={
+              activeSubscription?.jobTitle ||
+              activeSubscription?.specialization ||
+              (roleList && roleList.length > 0 ? roleName : "Member")
+            }
+            isCertified={!!activeSubscription}
+            avatarUrl={avatarUri}
+            showBio
+            jobTitle={activeSubscription?.jobTitle}
+            bio={activeSubscription?.aboutUser || activeProfile.bio || undefined}
+            specialties={(activeSubscription as any)?.specialtiesList}
+            languages={(activeSubscription as any)?.languages}
+          />
+
+          {/* Stats Strip */}
+          <View
+            style={[
+              styles.statsRow,
+              elevation.elevation1,
+              { backgroundColor: "#031240", borderColor: "rgba(85, 158, 253, 0.55)", marginTop: 14 },
+            ]}
           >
-            {profilePictureUrl
-              ? <Image source={{ uri: profilePictureUrl }} style={[styles.avatar, { borderColor: C.actionPrimary }]} accessible={false} />
-              : <View style={[styles.avatarPlaceholder, { backgroundColor: C.bgElevated, borderColor: C.borderSubtle }]}><Ionicons name="person" size={40} color={C.iconSecondary} /></View>
-            }
-            <View style={[styles.cameraOverlay, { backgroundColor: C.actionPrimary, borderColor: C.bgBase }]}>
-              {isUploadingImage
-                ? <ActivityIndicator size="small" color="#FFFFFF" />
-                : <Ionicons name="camera" size={13} color="#FFFFFF" />}
-            </View>
-          </TouchableOpacity>
-
-          <Text style={[styles.heroName, { color: C.textPrimary }]} numberOfLines={1} allowFontScaling={false}>
-            {profile.name || profile.username || "No name"}
-          </Text>
-
-          <View style={styles.heroMeta}>
-            {profile.username
-              ? <Text style={[styles.heroUsername, { color: C.textMuted }]} allowFontScaling={false}>@{profile.username}</Text>
-              : null}
-            {myRoles && myRoles.length > 0
-              ? <View style={[styles.rolePill, { backgroundColor: roleColor + "22", borderColor: roleColor + "55" }]}>
-                  <Ionicons name="shield-checkmark" size={9} color={roleColor} />
-                  <Text style={[styles.rolePillText, { color: roleColor }]} allowFontScaling={false}>{roleName}</Text>
-                </View>
-              : <View style={[styles.rolePillUser, { backgroundColor: C.bgElevated }]}>
-                  <Text style={[styles.rolePillUserText, { color: C.textMuted }]} allowFontScaling={false}>Member</Text>
-                </View>
-            }
-          </View>
-
-          {mySubscription?.jobTitle
-            ? <View style={[styles.jobBadge, { backgroundColor: C.bgElevated, borderColor: C.goldBorder }]}>
-                <Ionicons name="briefcase-outline" size={11} color={C.textGold} />
-                <Text style={[styles.jobBadgeText, { color: C.textGold }]} allowFontScaling={false}>{mySubscription.jobTitle}</Text>
-              </View>
-            : null}
-
-          {profile.detectedCountry
-            ? <View style={styles.locationRow}>
-                <Ionicons name="location-outline" size={13} color={C.iconAccent} />
-                <Text style={[styles.locationText, { color: C.textMuted }]} allowFontScaling={false}>{profile.detectedCountry}</Text>
-              </View>
-            : null}
-
-          <View style={[styles.statsRow, elevation.elevation1, { backgroundColor: C.bgSurface, borderColor: C.borderSubtle }]}>
             {[
-              { value: profile.stats?.articles ?? 0,  label: "Posts" },
-              { value: profile.stats?.followers ?? 0, label: "Followers" },
-              { value: profile.stats?.following ?? 0, label: "Following" },
+              {
+                value: isOwnProfile
+                  ? (activeProfile.stats?.articles ?? 0)
+                  : ((publicProfile?.stats?.articles ?? 0) + (publicProfile?.stats?.reels ?? 0)),
+                label: "Posts",
+              },
+              { value: activeProfile.stats?.followers ?? 0, label: "Followers" },
+              { value: activeProfile.stats?.following ?? 0, label: "Following" },
             ].map((s, i, arr) => (
               <React.Fragment key={s.label}>
                 <View style={styles.statItem}>
-                  <Text style={[styles.statValue, { color: C.textPrimary }]} allowFontScaling={false}>{s.value}</Text>
-                  <Text style={[styles.statLabel, { color: C.textMuted }]} allowFontScaling={false}>{s.label}</Text>
+                  <Text style={[styles.statValue, { color: "#FFFFFF" }]} allowFontScaling={false}>
+                    {s.value}
+                  </Text>
+                  <Text style={[styles.statLabel, { color: "#B4C2D9" }]} allowFontScaling={false}>
+                    {s.label}
+                  </Text>
                 </View>
-                {i < arr.length - 1 && <View style={[styles.statDivider, { backgroundColor: C.borderSubtle }]} />}
+                {i < arr.length - 1 && (
+                  <View style={[styles.statDivider, { backgroundColor: "rgba(85, 158, 253, 0.25)" }]} />
+                )}
               </React.Fragment>
             ))}
           </View>
 
-          <View style={styles.heroActions}>
-            <SecondaryButton label="Edit Profile" onPress={() => setIsEditing(true)} style={styles.heroBtn} />
-            <IconButton
-              icon={<Ionicons name="share-social-outline" size={18} color={C.iconPrimary} />}
-              onPress={handleShareProfile}
-              accessibilityLabel="Share profile"
-            />
-            <IconButton
-              icon={<Ionicons name="notifications-outline" size={18} color={C.statusInfo} />}
-              onPress={() => (router.push as any)("/(tabs)/notification")}
-              accessibilityLabel="Notifications"
-            />
-          </View>
+          {/* Book an Appointment CTA (when viewing a booking provider from For You / Learn) */}
+          {!isOwnProfile && activeSubscription && (
+            <TouchableOpacity
+              style={{ marginTop: 14, borderRadius: 10, overflow: "hidden" }}
+              onPress={() => router.push(`/(tabs)/booking/${paramUserId}` as any)}
+              activeOpacity={0.85}
+              accessibilityRole="button"
+              accessibilityLabel="Book an Appointment"
+            >
+              <LinearGradient
+                colors={["#00E600", "#07501C"]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 0, y: 1 }}
+                style={{ paddingVertical: 13, alignItems: "center", justifyContent: "center" }}
+              >
+                <Text
+                  style={{ fontFamily: "Roboto_700Bold", fontSize: 15.5, fontWeight: "700", color: "#FFFFFF" }}
+                  allowFontScaling={false}
+                >
+                  Book an Appointment
+                </Text>
+              </LinearGradient>
+            </TouchableOpacity>
+          )}
+
+          {/* Action Buttons */}
+          {isOwnProfile ? (
+            <View style={[styles.heroActions, { marginTop: 14 }]}>
+              <SecondaryButton
+                label={isUploadingImage ? "Uploading..." : "Change Photo"}
+                icon={<Ionicons name="camera-outline" size={16} color={C.actionPrimary} />}
+                onPress={handlePickImage}
+                disabled={isUploadingImage}
+                style={styles.heroBtn}
+              />
+              <SecondaryButton label="Edit Profile" onPress={() => setIsEditing(true)} style={styles.heroBtn} />
+              <IconButton
+                icon={<Ionicons name="share-social-outline" size={18} color={C.iconPrimary} />}
+                onPress={handleShareProfile}
+                accessibilityLabel="Share profile"
+              />
+              <IconButton
+                icon={<Ionicons name="notifications-outline" size={18} color={C.statusInfo} />}
+                onPress={() => (router.push as any)("/(tabs)/notification")}
+                accessibilityLabel="Notifications"
+              />
+            </View>
+          ) : (
+            <View style={[styles.heroActions, { marginTop: 12 }]}>
+              {publicProfile?.isFollowing ? (
+                <SecondaryButton
+                  label={followPending ? "..." : "Following"}
+                  icon={<Ionicons name="checkmark-outline" size={16} color={C.textPrimary} />}
+                  onPress={handleToggleFollow}
+                  disabled={followPending}
+                  style={styles.heroBtn}
+                />
+              ) : (
+                <PrimaryButton
+                  label={followPending ? "..." : "Follow"}
+                  icon={<Ionicons name="person-add-outline" size={16} color="#FFFFFF" />}
+                  onPress={handleToggleFollow}
+                  disabled={followPending}
+                  style={styles.heroBtn}
+                />
+              )}
+              <IconButton
+                icon={<Ionicons name="share-social-outline" size={18} color={C.iconPrimary} />}
+                onPress={handleShareProfile}
+                accessibilityLabel="Share profile"
+              />
+            </View>
+          )}
+
+          {/* Circles this provider / user is part of */}
+          {userCircles && userCircles.length > 0 && (
+            <View style={{ marginTop: 18 }}>
+              <Text
+                style={{
+                  fontFamily: "Roboto_700Bold",
+                  fontSize: 15,
+                  fontWeight: "700",
+                  color: "#FFFFFF",
+                  marginBottom: 8,
+                }}
+                allowFontScaling={false}
+              >
+                Circles ({userCircles.length})
+              </Text>
+              <View style={{ gap: 8 }}>
+                {userCircles.map((circle: any) => (
+                  <TouchableOpacity
+                    key={circle._id}
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      backgroundColor: "#031240",
+                      borderWidth: 1,
+                      borderColor: "rgba(85, 158, 253, 0.65)",
+                      borderRadius: 10,
+                      paddingHorizontal: 14,
+                      paddingVertical: 11,
+                    }}
+                    onPress={() =>
+                      router.push({
+                        pathname: "/(tabs)/circle-detail",
+                        params: { circleId: circle._id },
+                      } as any)
+                    }
+                    activeOpacity={0.85}
+                  >
+                    <View style={{ flex: 1, paddingRight: 10 }}>
+                      <Text
+                        style={{ fontFamily: "Roboto_700Bold", fontSize: 13.5, fontWeight: "700", color: "#FFFFFF" }}
+                        numberOfLines={1}
+                        allowFontScaling={false}
+                      >
+                        {circle.name}
+                      </Text>
+                      <Text
+                        style={{ fontFamily: "Roboto_400Regular", fontSize: 11, color: "#93C5FD", marginTop: 2 }}
+                        numberOfLines={1}
+                        allowFontScaling={false}
+                      >
+                        {circle.category || "Community"} · {circle.currentMembers ?? 1} members
+                      </Text>
+                    </View>
+                    <Ionicons name="arrow-forward" size={18} color="#559EFD" />
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </View>
+          )}
         </View>
 
-        {/* KYC PROGRESS & TIER STATUS (Providers only) */}
-        {!!mySubscription && <KYCProgressCard profileData={profile} isProvider={true} />}
-
-        {/* BIO */}
-        {profile.bio ? (
-          <View style={styles.bioSection}>
-            <Text style={[styles.bioText, { color: C.textSecondary }]} allowFontScaling={true}>
-              {profile.bio}
-            </Text>
-          </View>
-        ) : null}
+        {/* KYC PROGRESS & TIER STATUS (Providers only & own profile) */}
+        {isOwnProfile && !!mySubscription && <KYCProgressCard profileData={profile} isProvider={true} />}
 
         <SectionDivider />
 
         {/* EDIT FORM */}
-        {isEditing && (
+        {isOwnProfile && isEditing && (
           <View style={styles.editSection}>
             <Text style={[styles.editSectionTitle, { color: C.textPrimary }]} allowFontScaling={false}>Edit Profile</Text>
             <AppInput
@@ -871,7 +1206,7 @@ export default function ProfileTab() {
         )}
 
         {/* TABS */}
-        {!isEditing && (
+        {(!isOwnProfile || !isEditing) && (
           <>
             <ScrollView
               horizontal
@@ -879,7 +1214,7 @@ export default function ProfileTab() {
               style={[styles.tabBar, { borderTopColor: C.borderSubtle, borderBottomColor: C.borderSubtle }]}
               contentContainerStyle={styles.tabBarContent}
             >
-              {TABS.map((tab) => {
+              {visibleTabs.map((tab) => {
                 const active = activeTab === tab.key;
                 return (
                   <Pressable
@@ -905,70 +1240,73 @@ export default function ProfileTab() {
 
             <View style={styles.tabContent}>{renderTabContent()}</View>
 
-            <SectionDivider style={{ marginTop: 8 }} />
+            {isOwnProfile && (
+              <>
+                <SectionDivider style={{ marginTop: 8 }} />
 
-            {/* SETTINGS MENU */}
-            <View style={styles.menuSection}>
-              <Text style={[styles.sectionLabel, { color: C.textMuted }]} allowFontScaling={false}>Account</Text>
-              <View style={[styles.menuGroup, { backgroundColor: C.bgElevated, borderColor: C.borderSubtle }]}>
-                <SettingsRow icon="create-outline"       label="Edit Profile"  iconColor={C.iconAccent}   onPress={() => setIsEditing(true)} />
-                <SettingsRow icon="settings-outline"     label="Settings"      iconColor={C.iconAccent}   onPress={() => router.push("/auth/password/ChangePassword")} />
-                <SettingsRow icon="notifications-outline" label="Notifications" iconColor={C.statusInfo}   onPress={() => (router.push as any)("/(tabs)/notification")} />
-                <SettingsRow icon="share-social-outline" label="Share Profile" iconColor={C.statusInfo}   onPress={handleShareProfile} isLast />
-              </View>
-
-              {(needsSetup || isModerator || isAdmin) && (
-                <>
-                  <Text style={[styles.sectionLabel, { marginTop: 16, color: C.textMuted }]} allowFontScaling={false}>Administration</Text>
+                {/* SETTINGS MENU */}
+                <View style={styles.menuSection}>
+                  <Text style={[styles.sectionLabel, { color: C.textMuted }]} allowFontScaling={false}>Account</Text>
                   <View style={[styles.menuGroup, { backgroundColor: C.bgElevated, borderColor: C.borderSubtle }]}>
-                    {needsSetup && !isModerator && !isAdmin ? (
-                      <SettingsRow
-                        icon="construct-outline"
-                        label="Initialize Admin & Moderation"
-                        iconColor={C.statusWarning}
-                        onPress={async () => {
-                          try {
-                            const res = await setupModeration();
-                            if (res.success) {
-                              Alert.alert("Success", "Moderation system initialized.");
-                              router.push("/(tabs)/admin/AdminDashboard");
-                            } else {
-                              Alert.alert("Notice", res.message || "Failed to set up moderation.");
-                            }
-                          } catch (e: any) {
-                            Alert.alert("Error", e.message || "Setup failed.");
-                          }
-                        }}
-                        isLast
-                      />
-                    ) : (
-                      <SettingsRow
-                        icon="shield-checkmark-outline"
-                        label="Admin Dashboard"
-                        iconColor={Colors.palette.purple}
-                        onPress={() => router.push("/(tabs)/admin/AdminDashboard")}
-                        isLast
-                      />
-                    )}
+                    <SettingsRow icon="create-outline"       label="Edit Profile"  iconColor={C.iconAccent}   onPress={() => setIsEditing(true)} />
+                    <SettingsRow icon="settings-outline"     label="Settings"      iconColor={C.iconAccent}   onPress={() => router.push("/auth/password/ChangePassword")} />
+                    <SettingsRow icon="notifications-outline" label="Notifications" iconColor={C.statusInfo}   onPress={() => (router.push as any)("/(tabs)/notification")} />
+                    <SettingsRow icon="share-social-outline" label="Share Profile" iconColor={C.statusInfo}   onPress={handleShareProfile} isLast />
                   </View>
-                </>
-              )}
 
-              <View style={[styles.menuGroup, { marginTop: 16, backgroundColor: C.bgElevated, borderColor: C.borderSubtle }]}>
-                <SettingsRow
-                  icon="log-out-outline"
-                  label="Sign Out"
-                  iconColor={C.statusDanger}
-                  isDestructive
-                  showChevron={false}
-                  onPress={() => setShowSignOutSheet(true)}
-                  isLast
-                />
-              </View>
-            </View>
+                  {(needsSetup || isModerator || isAdmin) && (
+                    <>
+                      <Text style={[styles.sectionLabel, { marginTop: 16, color: C.textMuted }]} allowFontScaling={false}>Administration</Text>
+                      <View style={[styles.menuGroup, { backgroundColor: C.bgElevated, borderColor: C.borderSubtle }]}>
+                        {needsSetup && !isModerator && !isAdmin ? (
+                          <SettingsRow
+                            icon="construct-outline"
+                            label="Initialize Admin & Moderation"
+                            iconColor={C.statusWarning}
+                            onPress={async () => {
+                              try {
+                                const res = await setupModeration();
+                                if (res.success) {
+                                  Alert.alert("Success", "Moderation system initialized.");
+                                  router.push("/(tabs)/admin/AdminDashboard");
+                                } else {
+                                  Alert.alert("Notice", res.message || "Failed to set up moderation.");
+                                }
+                              } catch (e: any) {
+                                Alert.alert("Error", e.message || "Setup failed.");
+                              }
+                            }}
+                            isLast
+                          />
+                        ) : (
+                          <SettingsRow
+                            icon="shield-checkmark-outline"
+                            label="Admin Dashboard"
+                            iconColor={Colors.palette.purple}
+                            onPress={() => router.push("/(tabs)/admin/AdminDashboard")}
+                            isLast
+                          />
+                        )}
+                      </View>
+                    </>
+                  )}
+
+                  <View style={[styles.menuGroup, { marginTop: 16, backgroundColor: C.bgElevated, borderColor: C.borderSubtle }]}>
+                    <SettingsRow
+                      icon="log-out-outline"
+                      label="Sign Out"
+                      iconColor={C.statusDanger}
+                      isDestructive
+                      showChevron={false}
+                      onPress={() => setShowSignOutSheet(true)}
+                      isLast
+                    />
+                  </View>
+                </View>
+              </>
+            )}
           </>
         )}
-        </MobileCard>
       </ScrollView>
 
       {/* SIGN OUT DIALOG */}

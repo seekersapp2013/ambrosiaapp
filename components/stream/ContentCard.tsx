@@ -82,9 +82,10 @@ export function ContentCard({
   let inner: React.ReactNode = null;
 
   if (item.contentType === "article") {
+    const resolvedAuthorId = item.authorId || item.author?.id || item.author?._id;
     inner = (
       <ArticleCard
-        article={{ ...(item as ArticleCardItem), authorId: item.authorId }}
+        article={{ ...(item as ArticleCardItem), authorId: resolvedAuthorId }}
         isOwnContent={isOwnContent}
         onPress={() => onArticlePress(item._id)}
         onGatedPress={
@@ -99,9 +100,10 @@ export function ContentCard({
       />
     );
   } else if (item.contentType === "reel") {
+    const resolvedAuthorId = item.authorId || item.author?.id || item.author?._id;
     inner = (
       <ReelCardFeed
-        reel={{ ...(item as ReelCardItem), authorId: item.authorId }}
+        reel={{ ...(item as ReelCardItem), authorId: resolvedAuthorId }}
         isOwnContent={isOwnContent}
         onPress={() => onPulsePress(item._id)}
         onDeleteRequest={handleDeleteRequest}
@@ -192,16 +194,26 @@ export function ContentCard({
     );
   }
 
+  // Article & reel feed cards are now self-contained (FeedSignatureCard brings
+  // its own navy container, border and radius), so they render "raw" too —
+  // only the search-result card types that still rely on MobileCard chrome
+  // keep the wrapper.
   const isRawCard =
+    item.contentType === "article" ||
+    item.contentType === "reel" ||
     item.contentType === "event" ||
     item.contentType === "circle" ||
     item.contentType === "provider" ||
     item.contentType === "course";
 
+  // Signature feed cards already carry their own horizontal rhythm + bottom
+  // margin, so they don't need the extra inset the search-result cards use.
+  const isSignatureCard = item.contentType === "article" || item.contentType === "reel";
+
   return (
     <>
       {isRawCard ? (
-        <View style={rawCardStyle}>{inner}</View>
+        <View style={isSignatureCard ? signatureCardStyle : rawCardStyle}>{inner}</View>
       ) : (
         <MobileCard containerStyle={cardContainerStyle} style={cardStyle}>
           {inner}
@@ -246,6 +258,11 @@ const cardContainerStyle = {
 const rawCardStyle = {
   paddingHorizontal: 12,
   paddingVertical: 2,
+};
+
+const signatureCardStyle = {
+  paddingHorizontal: 0,
+  paddingVertical: 0,
 };
 
 const cardStyle = {

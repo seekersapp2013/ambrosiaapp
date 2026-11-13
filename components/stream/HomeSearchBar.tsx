@@ -59,23 +59,18 @@ export function HomeSearchBar({
   return (
     <View style={[styles.container, containerStyle]}>
       {/* ── Input box ── */}
-      <View
-        style={[
-          styles.inputContainer,
-          {
-            backgroundColor: C.isDark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.04)",
-            borderColor: hasValue ? C.primary : C.borderSubtle,
-          },
-        ]}
-      >
-        <Ionicons name="search-outline" size={18} color={hasValue ? C.primary : C.textMuted} style={styles.searchIcon} />
+      <View style={[styles.inputContainer, { backgroundColor: "#E0E6ED" }]}>
+        {/* Blue search circle (matches design) */}
+        <View style={styles.searchCircle}>
+          <Ionicons name="search" size={14} color="#FFFFFF" />
+        </View>
 
         <TextInput
           value={value}
           onChangeText={onChangeText}
           placeholder={placeholder}
-          placeholderTextColor={C.textMuted}
-          style={[styles.input, { color: C.textPrimary }]}
+          placeholderTextColor="#6B7280"
+          style={[styles.input, { color: "#001233" }]}
           returnKeyType="search"
           autoCapitalize="none"
           autoCorrect={false}
@@ -152,13 +147,19 @@ const styles = StyleSheet.create({
   inputContainer: {
     flexDirection: "row",
     alignItems: "center",
-    borderRadius: 14,
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    height: 42,
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    height: 46,
   },
-  searchIcon: {
-    marginRight: 8,
+  searchCircle: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: "#0B3B8F",
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 10,
   },
   input: {
     flex: 1,

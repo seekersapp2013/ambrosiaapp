@@ -128,7 +128,7 @@ export function AuthScaffold({
 
   return (
     <LinearGradient
-      colors={C.palette.gradientBackground as string[]}
+      colors={C.palette.gradientBackground}
       start={{ x: 0.5, y: 0 }}
       end={{ x: 0.5, y: 1 }}
       style={styles.root}

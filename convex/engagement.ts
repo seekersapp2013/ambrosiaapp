@@ -3,6 +3,7 @@ import { mutation, query } from "./_generated/server";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { api, internal } from "./_generated/api";
 import { ensureNotBanned } from "./moderationHelpers";
+import type { Id } from "./_generated/dataModel";
 
 // Helper function to extract mentions from comment content
 async function extractMentions(ctx: any, content: string) {
@@ -842,5 +843,156 @@ export const getCommentsByAuthor = query({
       .collect();
 
     return comments;
+  },
+});
+
+// Get like count for articles (simple count of likes)
+export const getArticleLikeCount = query({
+  args: { articleId: v.id("articles") },
+  handler: async (ctx, args) => {
+    const likes = await ctx.db
+      .query("likes")
+      .filter((q) => q.eq(q.field("articleId"), args.articleId))
+      .collect();
+    return likes.length;
+  },
+});
+
+// Get engagement counts and user status for feed cards (unified & efficient)
+export const getContentEngagement = query({
+  args: {
+    contentType: v.union(v.literal("article"), v.literal("reel"), v.literal("stream")),
+    contentId: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+
+    let liked = false;
+    let bookmarked = false;
+    let likeCount = 0;
+    let commentCount = 0;
+    let bookmarkCount = 0;
+
+    if (args.contentType === "article") {
+      const articleId = args.contentId as Id<"articles">;
+      if (userId) {
+        const like = await ctx.db
+          .query("likes")
+          .withIndex("by_user_article", (q) =>
+            q.eq("userId", userId).eq("articleId", articleId)
+          )
+          .first();
+        liked = !!like;
+
+        const bm = await ctx.db
+          .query("bookmarks")
+          .withIndex("by_user_article", (q) =>
+            q.eq("userId", userId).eq("articleId", articleId)
+          )
+          .first();
+        bookmarked = !!bm;
+      }
+
+      const likes = await ctx.db
+        .query("likes")
+        .filter((q) => q.eq(q.field("articleId"), articleId))
+        .collect();
+      likeCount = likes.length;
+
+      const comments = await ctx.db
+        .query("comments")
+        .withIndex("by_article", (q) => q.eq("articleId", articleId))
+        .collect();
+      commentCount = comments.length;
+
+      const bookmarks = await ctx.db
+        .query("bookmarks")
+        .filter((q) => q.eq(q.field("articleId"), articleId))
+        .collect();
+      bookmarkCount = bookmarks.length;
+    } else if (args.contentType === "reel") {
+      const reelId = args.contentId as Id<"reels">;
+      if (userId) {
+        const like = await ctx.db
+          .query("likes")
+          .withIndex("by_user_reel", (q) =>
+            q.eq("userId", userId).eq("reelId", reelId)
+          )
+          .first();
+        liked = !!like;
+
+        const bm = await ctx.db
+          .query("bookmarks")
+          .withIndex("by_user_reel", (q) =>
+            q.eq("userId", userId).eq("reelId", reelId)
+          )
+          .first();
+        bookmarked = !!bm;
+      }
+
+      const likes = await ctx.db
+        .query("likes")
+        .filter((q) => q.eq(q.field("reelId"), reelId))
+        .collect();
+      likeCount = likes.length;
+
+      const comments = await ctx.db
+        .query("comments")
+        .withIndex("by_reel", (q) => q.eq("reelId", reelId))
+        .collect();
+      commentCount = comments.length;
+
+      const bookmarks = await ctx.db
+        .query("bookmarks")
+        .filter((q) => q.eq(q.field("reelId"), reelId))
+        .collect();
+      bookmarkCount = bookmarks.length;
+    } else if (args.contentType === "stream") {
+      const streamId = args.contentId as Id<"bookings">;
+      if (userId) {
+        const like = await ctx.db
+          .query("likes")
+          .withIndex("by_user_stream", (q) =>
+            q.eq("userId", userId).eq("streamId", streamId)
+          )
+          .first();
+        liked = !!like;
+
+        const bm = await ctx.db
+          .query("bookmarks")
+          .withIndex("by_user_stream", (q) =>
+            q.eq("userId", userId).eq("streamId", streamId)
+          )
+          .first();
+        bookmarked = !!bm;
+      }
+
+      const likes = await ctx.db
+        .query("likes")
+        .filter((q) => q.eq(q.field("streamId"), streamId))
+        .collect();
+      likeCount = likes.length;
+
+      const comments = await ctx.db
+        .query("streamComments")
+        .withIndex("by_stream", (q) => q.eq("streamId", streamId))
+        .collect();
+      commentCount = comments.length;
+
+      const bookmarks = await ctx.db
+        .query("bookmarks")
+        .filter((q) => q.eq(q.field("streamId"), streamId))
+        .collect();
+      bookmarkCount = bookmarks.length;
+    }
+
+    return {
+      liked,
+      bookmarked,
+      likeCount,
+      commentCount,
+      bookmarkCount,
+      shareCount: 0,
+    };
   },
 });

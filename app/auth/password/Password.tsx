@@ -12,21 +12,29 @@
 import React, { useState } from "react";
 import {
   View,
+  Image,
   ImageBackground,
   ScrollView,
   KeyboardAvoidingView,
   Platform,
   StyleSheet,
+  useWindowDimensions,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SignInWithPassword } from "./SignInWithPassword";
 import { spacing } from "@/tokens/spacing";
 
 const LOGIN_BG = require("@/assets/images/loginbg1.png");
+const RED_LOGO = require("@/assets/images/logo.png");
+const LOGO_ASPECT = 0.62;
 
 export function Password() {
   const [flow, setFlow] = useState<"signIn" | "signUp">("signIn");
   const insets = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
+
+  // Responsive logo sizing matching Figma and KYC wizard
+  const logoWidth = Math.min(Math.max(width * 0.42, 140), 180);
 
   // Sign-up (role selector + wizard) provides its own full-screen chrome.
   if (flow === "signUp") {
@@ -52,9 +60,15 @@ export function Password() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          {/* Spacer — push the form below the baked-in header image area.
-              ~45% of screen height gives room for the logo + doctor photo. */}
-          <View style={styles.headerSpacer} />
+          {/* Spacer pushing logo to the lower-left edge of the doctor photo */}
+          <View style={[styles.heroArea, { paddingTop: Math.max(height * 0.26, 170) }]}>
+            <Image
+              source={RED_LOGO}
+              style={{ width: logoWidth, height: logoWidth * LOGO_ASPECT }}
+              resizeMode="contain"
+              accessibilityLabel="Ambrosia — Your Trusted Health Ecosystem"
+            />
+          </View>
 
           {/* Form area */}
           <View style={styles.formArea}>
@@ -79,12 +93,12 @@ const styles = StyleSheet.create({
   scrollContent: {
     flexGrow: 1,
   },
-  headerSpacer: {
-    // Push form below the baked-in logo + doctor photo (~45% of screen)
-    height: "42%",
+  heroArea: {
+    paddingHorizontal: spacing.space4,
+    marginBottom: 8,
   },
   formArea: {
     paddingHorizontal: spacing.space4,
-    paddingTop: spacing.space4,
+    paddingTop: spacing.space2,
   },
 });

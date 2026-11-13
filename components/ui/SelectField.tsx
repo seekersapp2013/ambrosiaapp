@@ -39,12 +39,14 @@ export function SelectField({
         accessibilityRole="button"
       >
         {leadingIcon && (
-          <Ionicons name={leadingIcon} size={18} color={Colors.iconSecondary} style={styles.iconPrefix} />
+          <Ionicons name={leadingIcon} size={18} color="#001233" style={styles.iconPrefix} />
         )}
         <Text style={[styles.pickerBtnText, !selectedOption && styles.placeholderText]} allowFontScaling={false}>
           {selectedOption ? selectedOption.label : placeholder}
         </Text>
-        <Ionicons name="chevron-down" size={16} color={Colors.iconSecondary} />
+        <View style={styles.dropdownBadge}>
+          <Ionicons name="arrow-down" size={14} color="#FFFFFF" />
+        </View>
       </TouchableOpacity>
       {!!error && <Text style={styles.errorText} allowFontScaling={false}>{error}</Text>}
 
@@ -91,22 +93,30 @@ export function SelectField({
 
 const styles = StyleSheet.create({
   container: { marginBottom: spacing.space4 },
-  label: { ...typeScale.labelSM, color: Colors.textSecondary, fontWeight: '600', marginBottom: spacing.space2 },
+  label: { ...typeScale.bodySM, color: '#FFFFFF', fontWeight: '500', fontSize: 14, marginBottom: 6 },
   pickerBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    height: 52,
-    borderRadius: radius.radiusMD,
-    borderWidth: 1.5,
-    borderColor: Colors.borderDefault,
-    backgroundColor: Colors.bgSurface,
+    height: 48,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'transparent',
+    backgroundColor: '#D6DCE5',
     paddingHorizontal: spacing.space4,
   },
-  pickerBtnError: { borderColor: Colors.statusDanger },
+  pickerBtnError: { backgroundColor: '#FFAAA6', borderColor: '#D00C0C' },
   iconPrefix: { marginRight: spacing.space2 },
-  pickerBtnText: { ...typeScale.bodyMD, color: Colors.textPrimary, flex: 1 },
-  placeholderText: { color: Colors.textMuted },
-  errorText: { ...typeScale.caption, color: Colors.statusDanger, marginTop: 4 },
+  pickerBtnText: { ...typeScale.bodyMD, color: '#001233', flex: 1 },
+  placeholderText: { color: '#6B7280' },
+  dropdownBadge: {
+    width: 28,
+    height: 28,
+    borderRadius: 6,
+    backgroundColor: '#001233',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  errorText: { ...typeScale.caption, color: '#D00C0C', fontWeight: '500', marginTop: 4 },
   overlay: { flex: 1, backgroundColor: Colors.bgOverlay, justifyContent: 'flex-end' },
   sheet: {
     backgroundColor: Colors.bgSurface,
@@ -122,7 +132,7 @@ const styles = StyleSheet.create({
     height: 52,
     flexDirection: 'row',
     alignItems: 'center',
-    justify: 'space-between',
+    justifyContent: 'space-between',
     paddingHorizontal: spacing.space2,
     borderBottomWidth: 1,
     borderBottomColor: Colors.borderSubtle,

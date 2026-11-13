@@ -1,38 +1,53 @@
 /**
  * Circle Tab — Community Circles Hub
  *
- * Internal view switcher: My Circles (full-width list) / Discover (browse public circles).
- * FAB for creating new circles sits bottom-right above the tab bar.
+ * Implements the 4-phase user workflow:
+ * 1. Initial Hub View: Two primary buttons: "My Circles" & "Discover Circles".
+ * 2. Discover Categories Step (Image 1): Multi-select category screen with stacked rectangular cards.
+ * 3. Discover Circles Listing (Image 2): Results feed with horizontal colored category filter pills.
+ * 4. My Circles View: Shows ONLY circles the user has joined, also filtered by categories.
  */
 
-import React, { useState, useCallback } from "react";
+import React, { useState, useCallback, useMemo, useEffect } from "react";
 import {
   View,
   Text,
   TouchableOpacity,
   FlatList,
-  TextInput,
   StyleSheet,
   ActivityIndicator,
   ScrollView,
   Image,
-  Alert,
+  ImageBackground,
+  TextInput,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { useQuery, useMutation } from "convex/react";
+import { useQuery } from "convex/react";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { LinearGradient } from "expo-linear-gradient";
 import { api } from "@/convex/_generated/api";
 import { AppBackground } from "@/components/AppBackground";
-import { MobileCard } from "@/components/MobileCard";
 import { TopNav } from "@/components/TopNav";
 import { useColors } from "@/hooks/useColors";
 import { useTabBarHeight } from "@/utils/useDeviceClass";
+import { CircleDiscoverCard } from "@/components/stream/CircleDiscoverCard";
 import { MyCirclesRow } from "@/components/stream/MyCirclesRow";
-import { Id } from "@/convex/_generated/dataModel";
+import { getContrastTextColor } from "@/components/CategoryMultiSelect";
 
-type ViewMode = "discover" | "my";
-type AccessFilter = "ALL" | "FREE" | "PAID";
+type ViewMode = "hub" | "discover-categories" | "discover-listing" | "my-circles";
+
+// Fallback baseline medical categories matching design
+const FALLBACK_CATEGORIES = [
+  { name: "General Health", color: "#00E600", description: "Primary care, health checklists & checkups" },
+  { name: "Men's Health", color: "#559EFD", description: "Male wellness, prostate care, fitness & mental health" },
+  { name: "Women's Health", color: "#FFB800", description: "Reproductive care, prenatal health & menopause" },
+  { name: "Kids Health", color: "#D60A1D", description: "Pediatrics, childhood growth & immunization" },
+  { name: "Heart Check-up | Chest Pain", color: "#EF4444", description: "Palpitations | Blood Pressure, Heart Rhythm & Risk" },
+  { name: "Mental & Emotional Wellness", color: "#8B5CF6", description: "Anxiety, depression, psychological therapy & peer support" },
+  { name: "Food & Nutrition", color: "#10B981", description: "Dietary habits, clinical nutrition & metabolic control" },
+  { name: "Sexual & Reproductive Health", color: "#EC4899", description: "Safe health practices, family planning & STI care" },
+];
 
 export default function CircleScreen() {
   const router = useRouter();
@@ -40,788 +55,1146 @@ export default function CircleScreen() {
   const tabBarHeight = useTabBarHeight();
   const C = useColors();
 
-  // ── State ──────────────────────────────────────────────────────────────────
-  const [viewMode, setViewMode] = useState<ViewMode>("my");
-  const [searchTerm, setSearchTerm] = useState("");
-  const [accessFilter, setAccessFilter] = useState<AccessFilter>("ALL");
+  // ── Navigation & View State ────────────────────────────────────────────────
+  const [viewMode, setViewMode] = useState<ViewMode>("hub");
 
-  // ── Data ───────────────────────────────────────────────────────────────────
-  const publicCirclesResult = useQuery(api.circles.getPublicCircles, {
-    limit: 40,
-    accessType: accessFilter !== "ALL" ? (accessFilter as "FREE" | "PAID") : undefined,
-    searchTerm: searchTerm.trim() || undefined,
-  });
+  // Selected categories from the multi-select screen (Image 1)
+  const [selectedDiscoverCategories, setSelectedDiscoverCategories] = useState<string[]>([]);
+  // Active inline filter pill in discover listing (Image 2)
+  const [activeInlineCategory, setActiveInlineCategory] = useState<string | null>(null);
 
-  const myCircles = useQuery(api.circles.getMyCircles);
-  const contentFeed = useQuery(api.subCircles.getMyCirclesContentFeed, { limit: 20 });
-  const pendingInvites = useQuery(api.circleInvitations.getMyPendingInvites);
+  // Active filter for My Circles view
+  const [selectedMyCategory, setSelectedMyCategory] = useState<string | null>(null);
 
-  const acceptInvite = useMutation(api.circleInvitations.acceptInvite);
-  const declineInvite = useMutation(api.circleInvitations.declineInvite);
+  // Search state
+  const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
 
-  // ── Derived ────────────────────────────────────────────────────────────────
-  const browseCircles: any[] = publicCirclesResult?.circles ?? [];
-  const isLoadingBrowse = publicCirclesResult === undefined;
-  const isLoadingMy = myCircles === undefined;
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchQuery);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
-  // FAB positioning — above the tab bar, like for-you screen
-  const fabBottom = tabBarHeight + insets.bottom + 16;
+  // ── Data Queries ───────────────────────────────────────────────────────────
+  const dbCategories = useQuery((api as any).categories.listCategories, { activeOnly: true });
 
-  // ── Render helpers ─────────────────────────────────────────────────────────
+  const categories = useMemo(() => {
+    if (dbCategories && dbCategories.length > 0) {
+      return dbCategories;
+    }
+    return FALLBACK_CATEGORIES;
+  }, [dbCategories]);
 
-  const renderBrowseItem = useCallback(
-    ({ item }: { item: any }) => (
-      <TouchableOpacity
-        style={[styles.listRow, { backgroundColor: C.bgSurface, borderBottomColor: C.borderSubtle }]}
-        onPress={() =>
-          router.push({
-            pathname: "/(tabs)/circle-detail",
-            params: { circleId: item._id },
-          } as any)
+  // Categories to pass to getPublicCircles:
+  // If active inline category pill is selected, filter by that.
+  // Otherwise filter by user's multi-selected categories.
+  const queryCategories = useMemo(() => {
+    if (activeInlineCategory) return [activeInlineCategory];
+    if (selectedDiscoverCategories.length > 0) return selectedDiscoverCategories;
+    return undefined;
+  }, [activeInlineCategory, selectedDiscoverCategories]);
+
+  // In Discover Listing, show ONLY 'All' and the specific categories chosen by user
+  const discoverListingCategories = useMemo(() => {
+    if (selectedDiscoverCategories.length > 0) {
+      return categories.filter((cat: any) =>
+        selectedDiscoverCategories.some(
+          (sc) => sc.toLowerCase() === cat.name.toLowerCase()
+        )
+      );
+    }
+    return categories;
+  }, [categories, selectedDiscoverCategories]);
+
+  const publicCirclesResult = useQuery(
+    api.circles.getPublicCircles,
+    viewMode === "discover-listing"
+      ? {
+          limit: 40,
+          categories: queryCategories,
+          searchTerm: debouncedSearch.trim() || undefined,
         }
-        activeOpacity={0.75}
-        accessibilityRole="button"
-        accessibilityLabel={`Circle: ${item.name}`}
-      >
-        {/* Avatar */}
-        <View style={[styles.listAvatar, { backgroundColor: C.bgElevated, borderColor: C.redBorder }]}>
-          {item.coverImage ? (
-            <Image source={{ uri: item.coverImage }} style={styles.listAvatarImage} />
-          ) : (
-            <Ionicons name="people-circle-outline" size={30} color={C.primary} />
-          )}
-        </View>
-
-        {/* Info */}
-        <View style={styles.listInfo}>
-          <View style={styles.listTopRow}>
-            <Text style={[styles.listName, { color: C.textPrimary }]} numberOfLines={1}>{item.name}</Text>
-            <View style={[styles.accessBadge, item.accessType === "PAID"
-              ? { backgroundColor: C.amberSurface, borderWidth: 1, borderColor: C.amberBorder }
-              : { backgroundColor: C.statusInfoBg, borderWidth: 1, borderColor: C.blueBorder }
-            ]}>
-              <Text style={[styles.accessBadgeText, { color: item.accessType === "PAID" ? C.statusWarning : C.statusInfo }]}>
-                {item.accessType === "PAID"
-                  ? `${item.priceCurrency ?? ""}${item.price ?? ""}`.trim()
-                  : "Free"}
-              </Text>
-            </View>
-          </View>
-
-          <View style={styles.listBottomRow}>
-            <Text style={[styles.listDesc, { color: C.textMuted }]} numberOfLines={1}>{item.description}</Text>
-            {item.isMember && (
-              <View style={[styles.joinedPill, { backgroundColor: C.statusSuccessBg, borderColor: C.greenBorder }]}>
-                <Ionicons name="checkmark-circle" size={10} color={C.statusSuccess} />
-                <Text style={[styles.joinedPillText, { color: C.statusSuccess }]}>Joined</Text>
-              </View>
-            )}
-          </View>
-
-          <View style={styles.listMeta}>
-            <Ionicons name="people-outline" size={12} color={C.textMuted} />
-            <Text style={[styles.listMetaText, { color: C.textDisabled }]}>
-              {item.currentMembers}{item.maxMembers ? `/${item.maxMembers}` : ""} members
-            </Text>
-            {item.tags?.slice(0, 1).map((tag: string) => (
-              <View key={tag} style={[styles.tagChip, { backgroundColor: C.bgPrimarySubtle, borderColor: C.redBorder }]}>
-                <Text style={[styles.tagChipText, { color: C.primary }]}>#{tag}</Text>
-              </View>
-            ))}
-          </View>
-        </View>
-
-        <Ionicons name="chevron-forward" size={16} color={C.iconSecondary} />
-      </TouchableOpacity>
-    ),
-    [router, C]
+      : "skip"
   );
 
-  const renderMyCircleItem = useCallback(
-    ({ item }: { item: any }) => (
-      <MyCirclesRow
-        circle={item}
-        onPress={() => {
-          // Consultation and referral circles go straight to chat
-          if (item.isConsultationCircle || item.isReferralCircle) {
-            router.push({
-              pathname: "/(tabs)/circle-chat",
-              params: { circleId: item._id },
-            } as any);
-          } else {
-            // Regular circles go to detail (which shows sub-circles)
-            router.push({
-              pathname: "/(tabs)/circle-detail",
-              params: { circleId: item._id },
-            } as any);
-          }
-        }}
-      />
-    ),
+  const myCircles = useQuery(
+    api.circles.getMyCircles,
+    {
+      categories: selectedMyCategory ? [selectedMyCategory] : undefined,
+    }
+  );
+
+  const joinedCircles = useMemo(() => {
+    return ((myCircles as any[]) ?? []).filter((c): c is NonNullable<typeof c> => Boolean(c));
+  }, [myCircles]);
+
+  const rawBrowseCircles = publicCirclesResult?.circles ?? [];
+  const isLoadingBrowse = viewMode === "discover-listing" && publicCirclesResult === undefined;
+  const isLoadingMy = myCircles === undefined;
+
+  const joinedCount = joinedCircles.length;
+
+  // FAB and padding positioning
+  const fabBottom = tabBarHeight + insets.bottom + 16;
+  const listPaddingBottom = tabBarHeight + insets.bottom + 48;
+
+  // ── Navigation Handlers ────────────────────────────────────────────────────
+  const handleCirclePress = useCallback(
+    (circleId: string) => {
+      router.push({
+        pathname: "/(tabs)/circle-detail",
+        params: { circleId },
+      } as any);
+    },
     [router]
   );
 
+  const toggleDiscoverCategory = (catName: string) => {
+    setSelectedDiscoverCategories((prev) => {
+      const exists = prev.some((c) => c.toLowerCase() === catName.toLowerCase());
+      if (exists) {
+        return prev.filter((c) => c.toLowerCase() !== catName.toLowerCase());
+      } else {
+        return [...prev, catName];
+      }
+    });
+  };
+
+  const handleProceedToDiscoverListing = () => {
+    setActiveInlineCategory(null);
+    setViewMode("discover-listing");
+  };
+
   return (
     <AppBackground>
-      <MobileCard containerStyle={styles.cardContainer} style={styles.card}>
-        {/* ── Fixed header ─────────────────────────────────────────────────── */}
-        <TopNav hideNotifications />
-        <View style={[styles.header, { borderBottomColor: C.borderSubtle }]}>
-          <View style={[styles.toggleRow, { backgroundColor: C.bgElevated }]}>
-            <TouchableOpacity
-              style={[styles.toggleBtn, viewMode === "my" && { backgroundColor: C.primary }]}
-              onPress={() => setViewMode("my")}
-              activeOpacity={0.75}
-              accessibilityRole="button"
-              accessibilityState={{ selected: viewMode === "my" }}
-            >
-              <Text style={[styles.toggleText, { color: C.textMuted }, viewMode === "my" && { color: C.textInverse }]}>
-                My Circles
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.toggleBtn, viewMode === "discover" && { backgroundColor: C.primary }]}
-              onPress={() => setViewMode("discover")}
-              activeOpacity={0.75}
-              accessibilityRole="button"
-              accessibilityState={{ selected: viewMode === "discover" }}
-            >
-              <Text style={[styles.toggleText, { color: C.textMuted }, viewMode === "discover" && { color: C.textInverse }]}>
-                Discover
-              </Text>
-            </TouchableOpacity>
+      <View style={styles.patternBg}>
+        {/* Blue overlay specifically for My Circles per design */}
+        {viewMode === "my-circles" && (
+          <View style={styles.myCirclesBlueOverlay} pointerEvents="none" />
+        )}
+        <View style={styles.cardContainer}>
+          {/* ── Fixed TopNav ──────────────────────────────────────────────── */}
+          <View style={styles.headerInner}>
+            <TopNav variant="feed" feedLabel="CIRCLES" />
           </View>
-        </View>
 
-        {/* ── Discover view ─────────────────────────────────────────────────── */}
-        {viewMode === "discover" && (
-          <FlatList
-            data={isLoadingBrowse ? [] : browseCircles}
-            renderItem={renderBrowseItem}
-            keyExtractor={(item) => item._id}
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.listContent}
-            ListHeaderComponent={
-              <View style={styles.searchBlock}>
-                <View style={[styles.searchInputWrap, { backgroundColor: C.bgElevated, borderColor: C.borderSubtle }]}>
-                  <Ionicons name="search-outline" size={15} color={C.textMuted} />
+          {/* ══════════════════════════════════════════════════════════════════
+              VIEW 1: HUB VIEW (Two Primary Buttons: "My Circles" & "Discover Circles")
+          ══════════════════════════════════════════════════════════════════ */}
+          {viewMode === "hub" && (
+            <ScrollView
+              style={styles.flex1}
+              contentContainerStyle={[styles.hubContent, { paddingBottom: listPaddingBottom }]}
+              showsVerticalScrollIndicator={false}
+            >
+              {/* Hero Banner */}
+              <View style={styles.hubHero}>
+                <View style={styles.hubBadge}>
+                  <Ionicons name="people-circle" size={16} color="#00E600" />
+                  <Text style={styles.hubBadgeText}>COMMUNITY HUBS</Text>
+                </View>
+                <Text style={styles.hubTitle}>Ambrosia Circles</Text>
+                <Text style={styles.hubSubtitle}>
+                  Join conversations, learn from verified healthcare experts, and be healthier together.
+                </Text>
+              </View>
+
+              {/* ── The 2 Primary Action Cards ── */}
+              <View style={styles.hubButtonsContainer}>
+                {/* 1. Discover Circles Button */}
+                <TouchableOpacity
+                  style={[styles.primaryActionCard, styles.discoverActionCard]}
+                  onPress={() => setViewMode("discover-categories")}
+                  activeOpacity={0.88}
+                >
+                  <LinearGradient
+                    colors={["rgba(0, 230, 0, 0.16)", "rgba(11, 34, 83, 0.90)"]}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                    style={styles.cardGradient}
+                  >
+                    <View style={styles.actionCardLeft}>
+                      <View style={[styles.actionIconWrap, { backgroundColor: "rgba(0, 230, 0, 0.22)" }]}>
+                        <Ionicons name="compass" size={26} color="#00E600" />
+                      </View>
+                      <View style={styles.actionTextWrap}>
+                        <Text style={styles.actionCardTitle}>Discover Circles</Text>
+                        <Text style={styles.actionCardDesc}>
+                          Explore health categories & join new healthcare communities
+                        </Text>
+                      </View>
+                    </View>
+                    <View style={[styles.actionArrowWrap, { backgroundColor: "#00E600" }]}>
+                      <Ionicons name="arrow-forward" size={18} color="#0B2253" />
+                    </View>
+                  </LinearGradient>
+                </TouchableOpacity>
+
+                {/* 2. My Circles Button */}
+                <TouchableOpacity
+                  style={[styles.primaryActionCard, styles.myCirclesActionCard]}
+                  onPress={() => setViewMode("my-circles")}
+                  activeOpacity={0.88}
+                >
+                  <LinearGradient
+                    colors={["rgba(85, 158, 253, 0.16)", "rgba(11, 34, 83, 0.90)"]}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                    style={styles.cardGradient}
+                  >
+                    <View style={styles.actionCardLeft}>
+                      <View style={[styles.actionIconWrap, { backgroundColor: "rgba(85, 158, 253, 0.22)" }]}>
+                        <Ionicons name="chatbubbles" size={24} color="#559EFD" />
+                      </View>
+                      <View style={styles.actionTextWrap}>
+                        <View style={styles.myTitleRow}>
+                          <Text style={styles.actionCardTitle}>My Circles</Text>
+                          {joinedCount > 0 && (
+                            <View style={styles.countBadge}>
+                              <Text style={styles.countBadgeText}>{joinedCount}</Text>
+                            </View>
+                          )}
+                        </View>
+                        <Text style={styles.actionCardDesc}>
+                          View and participate in circles you have already joined
+                        </Text>
+                      </View>
+                    </View>
+                    <View style={[styles.actionArrowWrap, { backgroundColor: "#559EFD" }]}>
+                      <Ionicons name="arrow-forward" size={18} color="#0B2253" />
+                    </View>
+                  </LinearGradient>
+                </TouchableOpacity>
+              </View>
+
+              {/* Tagline / Value Proposition */}
+              <View style={styles.valuePropsWrap}>
+                <View style={styles.propItem}>
+                  <Ionicons name="shield-checkmark" size={18} color="#00E600" />
+                  <Text style={styles.propText}>Verified medical practitioners & creators</Text>
+                </View>
+                <View style={styles.propItem}>
+                  <Ionicons name="lock-closed" size={18} color="#559EFD" />
+                  <Text style={styles.propText}>Safe peer discussions & curated content</Text>
+                </View>
+                <View style={styles.propItem}>
+                  <Ionicons name="videocam" size={18} color="#FFB800" />
+                  <Text style={styles.propText}>Live streaming sessions & exclusive pulses</Text>
+                </View>
+              </View>
+            </ScrollView>
+          )}
+
+          {/* ══════════════════════════════════════════════════════════════════
+              VIEW 2: DISCOVER STEP 1 — MULTI-SELECT CATEGORIES SCREEN (Image 1)
+          ══════════════════════════════════════════════════════════════════ */}
+          {viewMode === "discover-categories" && (
+            <View style={styles.flex1}>
+              {/* Back to Hub Header */}
+              <View style={styles.subScreenHeader}>
+                <TouchableOpacity
+                  style={styles.backBtn}
+                  onPress={() => setViewMode("hub")}
+                  activeOpacity={0.7}
+                >
+                  <Ionicons name="arrow-back" size={20} color="#559EFD" />
+                  <Text style={styles.backBtnText}>Hub</Text>
+                </TouchableOpacity>
+                <Text style={styles.subScreenTitle}>Explore Topics</Text>
+                <View style={{ width: 60 }} />
+              </View>
+
+              {/* Instruction Banner */}
+              <View style={styles.selectIntroWrap}>
+                <Text style={styles.selectIntroTitle}>What health topics interest you?</Text>
+                <Text style={styles.selectIntroSub}>
+                  Select one or more categories below to customize your circle discovery:
+                </Text>
+              </View>
+
+              {/* Categories Stacked Option Rows (Image 1) */}
+              <ScrollView
+                style={styles.flex1}
+                contentContainerStyle={styles.categoryCardsList}
+                showsVerticalScrollIndicator={false}
+              >
+                {categories.map((cat: any) => {
+                  const isSelected = selectedDiscoverCategories.some(
+                    (c) => c.toLowerCase() === cat.name.toLowerCase()
+                  );
+                  const catColor = cat.color || "#559EFD";
+                  const textColor = isSelected
+                    ? getContrastTextColor(catColor)
+                    : "#FFFFFF";
+
+                  return (
+                    <TouchableOpacity
+                      key={cat._id || cat.name}
+                      style={[
+                        styles.image1CategoryCard,
+                        isSelected
+                          ? {
+                              backgroundColor: catColor,
+                              borderColor: catColor,
+                              transform: [{ scale: 1.01 }],
+                            }
+                          : {
+                              backgroundColor: "rgba(85, 158, 253, 0.15)",
+                              borderColor: "rgba(85, 158, 253, 0.40)",
+                            },
+                      ]}
+                      onPress={() => toggleDiscoverCategory(cat.name)}
+                      activeOpacity={0.82}
+                    >
+                      <View style={styles.catCardLeft}>
+                        {/* Dot indicator */}
+                        <View
+                          style={[
+                            styles.catCardDot,
+                            { backgroundColor: isSelected ? textColor : catColor },
+                          ]}
+                        />
+                        <View style={styles.catCardTextGroup}>
+                          <Text
+                            style={[
+                              styles.catCardName,
+                              { color: isSelected ? textColor : "#FFFFFF" },
+                            ]}
+                          >
+                            {cat.name}
+                          </Text>
+                          {cat.description ? (
+                            <Text
+                              style={[
+                                styles.catCardDesc,
+                                { color: isSelected ? textColor : "rgba(255, 255, 255, 0.70)" },
+                              ]}
+                              numberOfLines={1}
+                            >
+                              {cat.description}
+                            </Text>
+                          ) : null}
+                        </View>
+                      </View>
+
+                      {/* Right selection check + Arrow (Image 1 style) */}
+                      <View style={styles.catCardRight}>
+                        {isSelected && (
+                          <Ionicons
+                            name="checkmark-circle"
+                            size={20}
+                            color={textColor}
+                            style={styles.selectedCheckIcon}
+                          />
+                        )}
+                        <Ionicons
+                          name="arrow-forward"
+                          size={20}
+                          color={isSelected ? textColor : "#559EFD"}
+                        />
+                      </View>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+
+              {/* Bottom Sticky Action Button (positioned cleanly above bottom tab bar) */}
+              <View style={[styles.bottomStickyBar, { paddingBottom: tabBarHeight + insets.bottom + 12 }]}>
+                <TouchableOpacity
+                  style={styles.explorePrimaryBtn}
+                  onPress={handleProceedToDiscoverListing}
+                  activeOpacity={0.85}
+                >
+                  <LinearGradient
+                    colors={["#00E600", "#07501C"]}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 0, y: 1 }}
+                    style={styles.exploreGradient}
+                  >
+                    <Text style={styles.exploreBtnTitle}>
+                      {selectedDiscoverCategories.length > 0
+                        ? `Explore Circles (${selectedDiscoverCategories.length} selected)`
+                        : "Explore All Circles"}
+                    </Text>
+                    <Ionicons name="arrow-forward" size={18} color="#FFFFFF" />
+                  </LinearGradient>
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
+
+          {/* ══════════════════════════════════════════════════════════════════
+              VIEW 3: DISCOVER LISTING (Results with Image 2 Category Filter Bar)
+          ══════════════════════════════════════════════════════════════════ */}
+          {viewMode === "discover-listing" && (
+            <View style={styles.flex1}>
+              {/* Back to Categories + Search Bar */}
+              <View style={styles.listingTopBar}>
+                <TouchableOpacity
+                  style={styles.filterBackBtn}
+                  onPress={() => setViewMode("discover-categories")}
+                  activeOpacity={0.7}
+                >
+                  <Ionicons name="options-outline" size={16} color="#559EFD" />
+                  <Text style={styles.filterBackText}>
+                    Categories ({selectedDiscoverCategories.length || "All"})
+                  </Text>
+                </TouchableOpacity>
+
+                <View style={styles.searchBarWrap}>
+                  <Ionicons name="search" size={14} color="#8A9BB8" style={styles.searchIcon} />
                   <TextInput
-                    style={[styles.searchInput, { color: C.textPrimary }]}
-                    placeholder="Search circles…"
-                    placeholderTextColor={C.textMuted}
-                    value={searchTerm}
-                    onChangeText={setSearchTerm}
+                    style={styles.searchInput}
+                    placeholder="Search circles & topics..."
+                    placeholderTextColor="#8A9BB8"
+                    value={searchQuery}
+                    onChangeText={setSearchQuery}
                     returnKeyType="search"
-                    accessibilityLabel="Search circles"
+                    autoCapitalize="none"
                   />
-                  {searchTerm.length > 0 && (
-                    <TouchableOpacity onPress={() => setSearchTerm("")}>
-                      <Ionicons name="close-circle" size={15} color={C.textMuted} />
+                  {searchQuery.length > 0 && (
+                    <TouchableOpacity onPress={() => setSearchQuery("")}>
+                      <Ionicons name="close-circle" size={16} color="#8A9BB8" />
                     </TouchableOpacity>
                   )}
                 </View>
+              </View>
+
+              {/* Category Filter Pills (Image 2) */}
+              <View style={styles.image2FilterSection}>
+                <Text style={styles.filterHeaderLabel}>Categories</Text>
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.filterScrollContent}
+                  contentContainerStyle={styles.filterPillsScroll}
                 >
-                  {(["ALL", "FREE", "PAID"] as AccessFilter[]).map((f) => (
-                    <TouchableOpacity
-                      key={f}
-                      style={[
-                        styles.filterChip,
-                        { backgroundColor: C.bgElevated, borderColor: C.borderSubtle },
-                        accessFilter === f && { backgroundColor: C.bgPrimaryMid, borderColor: C.redBorder },
-                      ]}
-                      onPress={() => setAccessFilter(f)}
-                      activeOpacity={0.75}
-                    >
-                      <Text style={[styles.filterChipText, { color: C.textMuted }, accessFilter === f && { color: C.primary }]}>
-                        {f}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
-                </ScrollView>
-              </View>
-            }
-            ListEmptyComponent={
-              isLoadingBrowse ? (
-                <View style={styles.loadingWrap}>
-                  <ActivityIndicator color={C.primary} />
-                  <Text style={[styles.loadingText, { color: C.textMuted }]}>Loading circles…</Text>
-                </View>
-              ) : (
-                <View style={styles.emptyWrap}>
-                  <Ionicons name="people-circle-outline" size={48} color={C.textMuted} />
-                  <Text style={[styles.emptyTitle, { color: C.textSecondary }]}>No circles found</Text>
-                  <Text style={[styles.emptySubtitle, { color: C.textMuted }]}>
-                    {searchTerm ? "Try a different search term." : "Be the first to create one!"}
-                  </Text>
-                </View>
-              )
-            }
-          />
-        )}
-
-        {/* ── My Circles view ──────────────────────────────────────────────── */}
-        {viewMode === "my" && (
-          <FlatList
-            data={isLoadingMy ? [] : (myCircles as any[] ?? [])}
-            renderItem={renderMyCircleItem}
-            keyExtractor={(item: any) => item._id}
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.listContent}
-            ListHeaderComponent={
-              <>
-                {/* Pending invitations */}
-                {pendingInvites && (pendingInvites as any[]).length > 0 && (
-                  <View style={styles.invitesSection}>
-                    <Text style={[styles.contentFeedTitle, { color: C.textSecondary }]}>Invitations</Text>
-                    {(pendingInvites as any[]).map((invite: any) => (
-                      <TouchableOpacity
-                        key={invite._id}
-                        style={[styles.inviteRow, { backgroundColor: C.bgElevated, borderColor: C.borderSubtle }]}
-                        activeOpacity={0.8}
-                        onPress={() =>
-                          router.push({
-                            pathname: "/(tabs)/circle-detail",
-                            params: { circleId: invite.circleId },
-                          } as any)
-                        }
-                      >
-                        <View style={[styles.inviteIcon, { backgroundColor: C.statusWarningBg }]}>
-                          <Ionicons name="mail-outline" size={18} color={C.statusWarning} />
-                        </View>
-                        <View style={styles.inviteInfo}>
-                          <Text style={[styles.inviteName, { color: C.textPrimary }]} numberOfLines={1}>
-                            Invitation: {invite.circle?.name ?? "Circle"}
-                          </Text>
-                          <Text style={[styles.inviteMeta, { color: C.textMuted }]} numberOfLines={1}>
-                            From {invite.inviter?.name ?? invite.inviter?.username ?? "someone"} · {invite.circle?.currentMembers ?? 0} members
-                          </Text>
-                        </View>
-                        <View style={styles.inviteActions}>
-                          <TouchableOpacity
-                            style={[styles.inviteAcceptBtn, { backgroundColor: C.statusSuccess }]}
-                            onPress={async (e) => {
-                              e.stopPropagation?.();
-                              try {
-                                await acceptInvite({ inviteId: invite._id });
-                                Alert.alert("Joined!", `You've joined ${invite.circle?.name ?? "the circle"}.`);
-                              } catch (err: any) {
-                                Alert.alert("Error", err?.message ?? "Failed to accept invite.");
-                              }
-                            }}
-                          >
-                            <Ionicons name="checkmark" size={14} color="#fff" />
-                          </TouchableOpacity>
-                          <TouchableOpacity
-                            style={[styles.inviteDeclineBtn, { borderColor: C.borderSubtle }]}
-                            onPress={async (e) => {
-                              e.stopPropagation?.();
-                              try {
-                                await declineInvite({ inviteId: invite._id });
-                              } catch (err: any) {
-                                Alert.alert("Error", err?.message ?? "Failed to decline invite.");
-                              }
-                            }}
-                          >
-                            <Ionicons name="close" size={14} color={C.textMuted} />
-                          </TouchableOpacity>
-                        </View>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-                )}
-
-                {/* Content feed */}
-                {contentFeed && contentFeed.length > 0 ? (
-                  <View style={styles.contentFeedSection}>
-                  <Text style={[styles.contentFeedTitle, { color: C.textSecondary }]}>Recent from your circles</Text>
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={styles.contentFeedScroll}
-                  >
-                    {contentFeed.map((item: any) => (
-                      <TouchableOpacity
-                        key={item.contentId}
-                        style={[styles.contentCard, { backgroundColor: C.bgElevated, borderColor: C.borderSubtle }]}
-                        activeOpacity={0.8}
-                        onPress={() => {
-                          if (item.contentType === "article") {
-                            router.push({
-                              pathname: "/(tabs)/article-viewer",
-                              params: { articleId: item.contentId },
-                            } as any);
-                          } else if (item.contentType === "event") {
-                            router.push({
-                              pathname: "/(tabs)/booking/event-detail",
-                              params: { eventId: item.contentId },
-                            } as any);
-                          } else {
-                            router.push({
-                              pathname: "/(tabs)/pulse",
-                              params: { reelId: item.contentId },
-                            } as any);
-                          }
-                        }}
-                      >
-                        {item.coverImage ? (
-                          <Image source={{ uri: item.coverImage }} style={styles.contentCardImage} />
-                        ) : (
-                          <View style={[styles.contentCardImage, styles.contentCardPlaceholder, { backgroundColor: C.bgPrimaryMid }]}>
-                            <Ionicons
-                              name={item.contentType === "article" ? "document-text-outline" : "play-circle-outline"}
-                              size={24}
-                              color={C.primary}
-                            />
-                          </View>
-                        )}
-                        <View style={styles.contentCardOverlay}>
-                          <View style={styles.contentCardAuthorRow}>
-                            {item.author?.avatar ? (
-                              <Image source={{ uri: item.author.avatar }} style={styles.contentCardAvatar} />
-                            ) : (
-                              <View style={[styles.contentCardAvatar, { backgroundColor: C.primary }]}>
-                                <Text style={styles.contentCardAvatarInitial}>
-                                  {(item.author?.name ?? "?")[0].toUpperCase()}
-                                </Text>
-                              </View>
-                            )}
-                            <Text style={styles.contentCardAuthorName} numberOfLines={1}>
-                              {item.author?.name ?? "Unknown"}
-                            </Text>
-                          </View>
-                          <Text style={styles.contentCardTitle} numberOfLines={2}>
-                            {item.title}
-                          </Text>
-                        </View>
-                        <View style={[styles.contentTypeBadge, { backgroundColor: item.contentType === "article" ? C.statusInfoBg : C.bgPrimaryMid }]}>
-                          <Ionicons
-                            name={item.contentType === "article" ? "document-text" : "play"}
-                            size={9}
-                            color={item.contentType === "article" ? C.statusInfo : C.primary}
-                          />
-                        </View>
-                      </TouchableOpacity>
-                    ))}
-                  </ScrollView>
-                </View>
-              ) : null}
-              </>
-            }
-            ListEmptyComponent={
-              isLoadingMy ? (
-                <View style={styles.loadingWrap}>
-                  <ActivityIndicator color={C.primary} />
-                  <Text style={[styles.loadingText, { color: C.textMuted }]}>Loading your circles…</Text>
-                </View>
-              ) : (
-                <View style={styles.emptyWrap}>
-                  <Ionicons name="people-circle-outline" size={48} color={C.textMuted} />
-                  <Text style={[styles.emptyTitle, { color: C.textSecondary }]}>No circles yet</Text>
-                  <Text style={[styles.emptySubtitle, { color: C.textMuted }]}>
-                    Join or create a circle to connect with your community.
-                  </Text>
+                  {/* All Pill */}
                   <TouchableOpacity
-                    style={[styles.emptyBtn, { backgroundColor: C.primary }]}
-                    onPress={() => setViewMode("discover")}
+                    style={[
+                      styles.image2Pill,
+                      {
+                        backgroundColor: !activeInlineCategory ? "#FFFFFF" : "rgba(85, 158, 253, 0.2)",
+                        borderColor: !activeInlineCategory ? "#FFFFFF" : "#559EFD",
+                      },
+                    ]}
+                    onPress={() => setActiveInlineCategory(null)}
                     activeOpacity={0.8}
                   >
-                    <Ionicons name="compass-outline" size={16} color="#fff" />
-                    <Text style={styles.emptyBtnText}>Discover Circles</Text>
+                    <Text
+                      style={[
+                        styles.image2PillText,
+                        { color: !activeInlineCategory ? "#0B2253" : "#FFFFFF" },
+                      ]}
+                    >
+                      All
+                    </Text>
                   </TouchableOpacity>
-                </View>
-              )
-            }
-          />
-        )}
 
-        {/* ── FAB — New Circle, bottom-right above tab bar ─────────────────── */}
-        <View
-          style={[styles.fabCluster, { bottom: fabBottom }]}
-          pointerEvents="box-none"
-        >
-          <TouchableOpacity
-            style={[styles.fab, { backgroundColor: C.primary }]}
-            onPress={() => router.push("/(tabs)/create-circle" as any)}
-            activeOpacity={0.82}
-            accessibilityRole="button"
-            accessibilityLabel="Create a new circle"
-          >
-            <Ionicons name="add" size={22} color="#fff" />
-          </TouchableOpacity>
+                  {/* Dynamic Category Pills — Only chosen categories */}
+                  {discoverListingCategories.map((cat: any) => {
+                    const isSelected = activeInlineCategory?.toLowerCase() === cat.name.toLowerCase();
+                    const catColor = cat.color || "#559EFD";
+                    const textColor = getContrastTextColor(catColor);
+
+                    return (
+                      <TouchableOpacity
+                        key={cat._id || cat.name}
+                        style={[
+                          styles.image2Pill,
+                          {
+                            backgroundColor: catColor,
+                            borderColor: isSelected ? "#FFFFFF" : catColor,
+                            borderWidth: isSelected ? 2 : 1,
+                            transform: [{ scale: isSelected ? 1.05 : 1 }],
+                          },
+                        ]}
+                        onPress={() =>
+                          setActiveInlineCategory((prev) =>
+                            prev?.toLowerCase() === cat.name.toLowerCase() ? null : cat.name
+                          )
+                        }
+                        activeOpacity={0.8}
+                      >
+                        <Text style={[styles.image2PillText, { color: textColor }]}>
+                          {cat.name}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+
+              {/* Circles Listing Feed */}
+              <FlatList
+                data={rawBrowseCircles}
+                renderItem={({ item }) => (
+                  <CircleDiscoverCard
+                    circle={item}
+                    onPress={() => handleCirclePress(item._id)}
+                    onExplore={() => handleCirclePress(item._id)}
+                  />
+                )}
+                keyExtractor={(item) => item._id}
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={{ paddingBottom: listPaddingBottom, paddingTop: 10 }}
+                ListEmptyComponent={
+                  isLoadingBrowse ? (
+                    <View style={styles.loadingWrap}>
+                      <ActivityIndicator color="#00E600" size="large" />
+                      <Text style={styles.loadingText}>Loading circles...</Text>
+                    </View>
+                  ) : (
+                    <View style={styles.emptyWrap}>
+                      <Image
+                        source={require("@/assets/images/circle2.png")}
+                        style={styles.emptyIllustration}
+                        resizeMode="contain"
+                      />
+                      <Text style={styles.emptyTitle}>No circles found</Text>
+                      <Text style={styles.emptySubtitle}>
+                        {debouncedSearch
+                          ? `No circles matched "${debouncedSearch}".`
+                          : "No circles available in this category yet. Be the first to start one!"}
+                      </Text>
+                      <TouchableOpacity
+                        style={styles.emptyResetBtn}
+                        onPress={() => {
+                          setActiveInlineCategory(null);
+                          setSelectedDiscoverCategories([]);
+                          setSearchQuery("");
+                        }}
+                      >
+                        <Text style={styles.emptyResetBtnText}>Reset Filters</Text>
+                      </TouchableOpacity>
+                    </View>
+                  )
+                }
+              />
+            </View>
+          )}
+
+          {/* ══════════════════════════════════════════════════════════════════
+              VIEW 4: MY CIRCLES (ONLY JOINED CIRCLES)
+          ══════════════════════════════════════════════════════════════════ */}
+          {viewMode === "my-circles" && (
+            <View style={styles.flex1}>
+              {/* Back to Hub Header */}
+              <View style={styles.subScreenHeader}>
+                <TouchableOpacity
+                  style={styles.backBtn}
+                  onPress={() => setViewMode("hub")}
+                  activeOpacity={0.7}
+                >
+                  <Ionicons name="arrow-back" size={20} color="#559EFD" />
+                  <Text style={styles.backBtnText}>Hub</Text>
+                </TouchableOpacity>
+                <Text style={styles.subScreenTitle}>My Circles ({joinedCount})</Text>
+                <View style={{ width: 60 }} />
+              </View>
+
+              {/* Category Filter Pills for My Circles (Image 2 style) */}
+              <View style={styles.image2FilterSection}>
+                <Text style={styles.filterHeaderLabel}>Filter by Category</Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.filterPillsScroll}
+                >
+                  <TouchableOpacity
+                    style={[
+                      styles.image2Pill,
+                      {
+                        backgroundColor: !selectedMyCategory ? "#FFFFFF" : "rgba(85, 158, 253, 0.2)",
+                        borderColor: !selectedMyCategory ? "#FFFFFF" : "#559EFD",
+                      },
+                    ]}
+                    onPress={() => setSelectedMyCategory(null)}
+                    activeOpacity={0.8}
+                  >
+                    <Text
+                      style={[
+                        styles.image2PillText,
+                        { color: !selectedMyCategory ? "#0B2253" : "#FFFFFF" },
+                      ]}
+                    >
+                      All Joined
+                    </Text>
+                  </TouchableOpacity>
+
+                  {categories.map((cat: any) => {
+                    const isSelected = selectedMyCategory?.toLowerCase() === cat.name.toLowerCase();
+                    const catColor = cat.color || "#559EFD";
+                    const textColor = getContrastTextColor(catColor);
+
+                    return (
+                      <TouchableOpacity
+                        key={cat._id || cat.name}
+                        style={[
+                          styles.image2Pill,
+                          {
+                            backgroundColor: catColor,
+                            borderColor: isSelected ? "#FFFFFF" : catColor,
+                            borderWidth: isSelected ? 2 : 1,
+                          },
+                        ]}
+                        onPress={() =>
+                          setSelectedMyCategory((prev) =>
+                            prev?.toLowerCase() === cat.name.toLowerCase() ? null : cat.name
+                          )
+                        }
+                        activeOpacity={0.8}
+                      >
+                        <Text style={[styles.image2PillText, { color: textColor }]}>
+                          {cat.name}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+
+              {/* Joined Circles Listing */}
+              <FlatList
+                data={joinedCircles}
+                renderItem={({ item }: { item: any }) => (
+                  <MyCirclesRow
+                    circle={item}
+                    onPress={() => {
+                      if (item.isConsultationCircle || item.isReferralCircle) {
+                        router.push({
+                          pathname: "/(tabs)/circle-chat",
+                          params: { circleId: item._id },
+                        } as any);
+                      } else {
+                        router.push({
+                          pathname: "/(tabs)/circle-detail",
+                          params: { circleId: item._id },
+                        } as any);
+                      }
+                    }}
+                  />
+                )}
+                keyExtractor={(item: any) => item._id}
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={{ paddingBottom: listPaddingBottom, paddingTop: 10 }}
+                ListEmptyComponent={
+                  isLoadingMy ? (
+                    <View style={styles.loadingWrap}>
+                      <ActivityIndicator color="#559EFD" size="large" />
+                      <Text style={styles.loadingText}>Loading your circles...</Text>
+                    </View>
+                  ) : (
+                    <View style={styles.emptyWrap}>
+                      <Image
+                        source={require("@/assets/images/circle2.png")}
+                        style={styles.emptyIllustration}
+                        resizeMode="contain"
+                      />
+                      <Text style={styles.emptyTitle}>No joined circles yet</Text>
+                      <Text style={styles.emptySubtitle}>
+                        You haven't joined any circles in this category. Browse categories to discover communities that interest you!
+                      </Text>
+                      <TouchableOpacity
+                        style={styles.discoverFromMyBtn}
+                        onPress={() => setViewMode("discover-categories")}
+                        activeOpacity={0.85}
+                      >
+                        <LinearGradient
+                          colors={["#00E600", "#07501C"]}
+                          start={{ x: 0, y: 0 }}
+                          end={{ x: 0, y: 1 }}
+                          style={styles.discoverFromMyGradient}
+                        >
+                          <Ionicons name="compass-outline" size={18} color="#FFFFFF" />
+                          <Text style={styles.discoverFromMyBtnText}>Discover Circles</Text>
+                        </LinearGradient>
+                      </TouchableOpacity>
+                    </View>
+                  )
+                }
+              />
+            </View>
+          )}
+
+          {/* ── Floating Create Circle Button (hidden on category selection) ─────────────────────────────── */}
+          {viewMode !== "discover-categories" && (
+            <TouchableOpacity
+              style={[styles.fab, { bottom: fabBottom }]}
+              onPress={() => router.push("/(tabs)/create-circle")}
+              activeOpacity={0.85}
+              accessibilityRole="button"
+              accessibilityLabel="Create Circle"
+            >
+              <LinearGradient
+                colors={["#00E600", "#07501C"]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 0, y: 1 }}
+                style={styles.fabGradient}
+              >
+                <Ionicons name="add" size={26} color="#FFFFFF" />
+              </LinearGradient>
+            </TouchableOpacity>
+          )}
         </View>
-      </MobileCard>
+      </View>
     </AppBackground>
   );
 }
 
-const styles: any = StyleSheet.create({
-  // ── MobileCard layout ──────────────────────────────────────────────────────
+const styles = StyleSheet.create({
+  flex1: {
+    flex: 1,
+  },
+  patternBg: {
+    flex: 1,
+    width: "100%",
+    height: "100%",
+  },
+  myCirclesBlueOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: "rgba(14, 41, 100, 0.88)", // #0E2964 brand blue overlay specifically for My Circles view
+    zIndex: 0,
+  },
   cardContainer: {
     flex: 1,
-    paddingHorizontal: 16,
-    paddingVertical: 16,
-    alignItems: "center",
+    backgroundColor: "transparent",
   },
   card: {
     flex: 1,
-    overflow: "hidden",
+    backgroundColor: "transparent",
+  },
+  headerInner: {
+    backgroundColor: "transparent",
+    zIndex: 10,
   },
 
-  // ── Header ─────────────────────────────────────────────────────────────────
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
+  // ── Hub View Styles ──
+  hubContent: {
     paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    gap: 8,
-  },
-  toggleRow: {
-    flexDirection: "row",
-    borderRadius: 8,
-    padding: 2,
-  },
-  toggleBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 6,
-  },
-  toggleText: {
-    fontSize: 12,
-    fontWeight: "600",
-  },
-
-  // ── Discover ───────────────────────────────────────────────────────────────
-  searchBlock: {
-    paddingHorizontal: 12,
     paddingTop: 12,
-    paddingBottom: 4,
-    gap: 8,
   },
-  searchInputWrap: {
+  hubHero: {
+    alignItems: "center",
+    paddingVertical: 20,
+    paddingHorizontal: 8,
+  },
+  hubBadge: {
     flexDirection: "row",
     alignItems: "center",
-    borderRadius: 22,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    gap: 8,
-    borderWidth: 1,
-  },
-  searchInput: {
-    flex: 1,
-    fontSize: 13,
-    padding: 0,
-  },
-  filterScrollContent: {
-    flexDirection: "row",
     gap: 6,
-    paddingBottom: 2,
-  },
-  filterChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 5,
+    backgroundColor: "rgba(0, 230, 0, 0.12)",
+    paddingHorizontal: 10,
+    paddingVertical: 4,
     borderRadius: 20,
-    borderWidth: 1,
+    marginBottom: 10,
   },
-  filterChipText: {
-    fontSize: 12,
-    fontWeight: "600",
+  hubBadgeText: {
+    color: "#00E600",
+    fontSize: 11,
+    fontWeight: "700",
+    fontFamily: "Roboto",
+    letterSpacing: 0.5,
   },
-
-  // List row (discover)
-  listContent: {
-    paddingBottom: 100,
+  hubTitle: {
+    fontSize: 26,
+    fontWeight: "700",
+    color: "#FFFFFF",
+    fontFamily: "Roboto",
+    textAlign: "center",
   },
-  listRow: {
+  hubSubtitle: {
+    fontSize: 13,
+    color: "#8A9BB8",
+    textAlign: "center",
+    marginTop: 6,
+    lineHeight: 19,
+    fontFamily: "Roboto",
+    maxWidth: 320,
+  },
+  hubButtonsContainer: {
+    gap: 16,
+    marginVertical: 14,
+  },
+  primaryActionCard: {
+    borderRadius: 18,
+    overflow: "hidden",
+    borderWidth: 1.5,
+  },
+  discoverActionCard: {
+    borderColor: "rgba(0, 230, 0, 0.45)",
+  },
+  myCirclesActionCard: {
+    borderColor: "rgba(85, 158, 253, 0.45)",
+  },
+  cardGradient: {
     flexDirection: "row",
     alignItems: "center",
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    justifyContent: "space-between",
+    padding: 18,
+  },
+  actionCardLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    flex: 1,
     gap: 14,
   },
-  listAvatar: {
-    width: 54,
-    height: 54,
-    borderRadius: 27,
-    borderWidth: 1.5,
+  actionIconWrap: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     alignItems: "center",
     justifyContent: "center",
-    overflow: "hidden",
-    flexShrink: 0,
   },
-  listAvatarImage: {
-    width: "100%",
-    height: "100%",
-  },
-  listInfo: {
+  actionTextWrap: {
     flex: 1,
-    gap: 4,
-    minWidth: 0,
   },
-  listTopRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    minWidth: 0,
-  },
-  listName: {
-    fontSize: 15,
+  actionCardTitle: {
+    fontSize: 18,
     fontWeight: "700",
-    flex: 1,
+    color: "#FFFFFF",
+    fontFamily: "Roboto",
   },
-  listBottomRow: {
+  myTitleRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    minWidth: 0,
   },
-  listDesc: {
-    fontSize: 13,
-    lineHeight: 18,
-    flex: 1,
-  },
-  listMeta: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    marginTop: 1,
-  },
-  listMetaText: {
-    fontSize: 11,
-  },
-  tagChip: {
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-    borderRadius: 6,
-    borderWidth: 1,
-  },
-  tagChipText: {
-    fontSize: 10,
-    fontWeight: "600",
-  },
-  joinedPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 3,
+  countBadge: {
+    backgroundColor: "#559EFD",
     paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 10,
+    paddingVertical: 1,
+    borderRadius: 12,
+  },
+  countBadgeText: {
+    color: "#0B2253",
+    fontSize: 11,
+    fontWeight: "700",
+    fontFamily: "Roboto",
+  },
+  actionCardDesc: {
+    fontSize: 12,
+    color: "#8A9BB8",
+    marginTop: 3,
+    fontFamily: "Roboto",
+    lineHeight: 16,
+  },
+  actionArrowWrap: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
+    marginLeft: 8,
+  },
+  valuePropsWrap: {
+    marginTop: 20,
+    backgroundColor: "rgba(11, 34, 83, 0.45)",
+    borderRadius: 14,
+    padding: 16,
+    gap: 10,
     borderWidth: 1,
-    flexShrink: 0,
+    borderColor: "rgba(85, 158, 253, 0.2)",
   },
-  joinedPillText: {
-    fontSize: 10,
-    fontWeight: "700",
+  propItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
   },
-  accessBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 20,
-    flexShrink: 0,
-  },
-  accessBadgeText: {
-    fontSize: 10,
-    fontWeight: "700",
-    letterSpacing: 0.3,
+  propText: {
+    fontSize: 12,
+    color: "#CBD5E1",
+    fontFamily: "Roboto",
   },
 
-  // ── Shared: loading / empty ────────────────────────────────────────────────
-  loadingWrap: {
-    paddingVertical: 48,
+  // ── Sub-screen common header ──
+  subScreenHeader: {
+    flexDirection: "row",
     alignItems: "center",
-    gap: 10,
+    justifyContent: "space-between",
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: "rgba(255, 255, 255, 0.08)",
   },
-  loadingText: {
-    fontSize: 13,
-  },
-  emptyWrap: {
-    paddingVertical: 48,
+  backBtn: {
+    flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    paddingHorizontal: 24,
+    gap: 4,
+    paddingVertical: 6,
+    paddingHorizontal: 8,
   },
-  emptyTitle: {
+  backBtnText: {
+    color: "#559EFD",
+    fontSize: 14,
+    fontWeight: "600",
+    fontFamily: "Roboto",
+  },
+  subScreenTitle: {
     fontSize: 16,
     fontWeight: "700",
-  },
-  emptySubtitle: {
-    fontSize: 13,
-    textAlign: "center",
-    lineHeight: 20,
-  },
-  emptyBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    marginTop: 8,
-    paddingHorizontal: 20,
-    paddingVertical: 10,
-    borderRadius: 22,
-  },
-  emptyBtnText: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: "#fff",
+    color: "#FFFFFF",
+    fontFamily: "Roboto",
   },
 
-  // ── FAB ────────────────────────────────────────────────────────────────────
-  fabCluster: {
-    position: "absolute",
-    right: 16,
-    alignItems: "flex-end",
-    gap: 10,
-  },
-  fab: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: "center",
-    justifyContent: "center",
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 6,
-  },
-
-  // ── Invitations section ─────────────────────────────────────────────────────
-  invitesSection: {
+  // ── Multi-select categories screen (Image 1) ──
+  selectIntroWrap: {
     paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 8,
-    gap: 8,
+    paddingVertical: 14,
   },
-  inviteRow: {
+  selectIntroTitle: {
+    fontSize: 17,
+    fontWeight: "700",
+    color: "#FFFFFF",
+    fontFamily: "Roboto",
+  },
+  selectIntroSub: {
+    fontSize: 13,
+    color: "#8A9BB8",
+    marginTop: 3,
+    fontFamily: "Roboto",
+  },
+  categoryCardsList: {
+    paddingHorizontal: 16,
+    gap: 10,
+    paddingBottom: 90,
+  },
+  image1CategoryCard: {
     flexDirection: "row",
     alignItems: "center",
-    padding: 12,
-    borderRadius: 12,
-    borderWidth: 1,
-    gap: 10,
+    justifyContent: "space-between",
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderRadius: 14,
+    borderWidth: 1.5,
   },
-  inviteIcon: {
-    width: 38,
-    height: 38,
-    borderRadius: 10,
+  catCardLeft: {
+    flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
-  },
-  inviteInfo: {
     flex: 1,
-    gap: 2,
+    gap: 12,
   },
-  inviteName: {
-    fontSize: 14,
-    fontWeight: "700",
+  catCardDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
   },
-  inviteMeta: {
+  catCardTextGroup: {
+    flex: 1,
+  },
+  catCardName: {
+    fontSize: 15,
+    fontWeight: "600",
+    fontFamily: "Roboto",
+  },
+  catCardDesc: {
     fontSize: 11,
+    marginTop: 2,
+    fontFamily: "Roboto",
   },
-  inviteActions: {
+  catCardRight: {
     flexDirection: "row",
-    gap: 6,
-  },
-  inviteAcceptBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
     alignItems: "center",
-    justifyContent: "center",
-  },
-  inviteDeclineBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 1,
-  },
-
-  // ── Content Feed (horizontal cards) ────────────────────────────────────────
-  contentFeedSection: {
-    paddingTop: 12,
-    paddingBottom: 8,
     gap: 8,
   },
-  contentFeedTitle: {
-    fontSize: 12,
-    fontWeight: "700",
-    paddingHorizontal: 16,
-    letterSpacing: 0.3,
+  selectedCheckIcon: {
+    marginRight: 2,
   },
-  contentFeedScroll: {
+  bottomStickyBar: {
     paddingHorizontal: 16,
-    gap: 10,
+    paddingTop: 12,
+    backgroundColor: "rgba(0, 18, 51, 0.98)",
+    borderTopWidth: 1,
+    borderTopColor: "rgba(85, 158, 253, 0.25)",
+    zIndex: 50,
+    elevation: 8,
   },
-  contentCard: {
-    width: 130,
-    height: 180,
+  explorePrimaryBtn: {
     borderRadius: 14,
     overflow: "hidden",
-    borderWidth: 1,
-    position: "relative",
   },
-  contentCardImage: {
-    width: "100%",
-    height: "100%",
-  },
-  contentCardPlaceholder: {
+  exploreGradient: {
+    flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
+    gap: 8,
+    paddingVertical: 14,
   },
-  contentCardOverlay: {
-    position: "absolute",
-    bottom: 0,
-    left: 0,
-    right: 0,
-    padding: 8,
-    paddingTop: 28,
-    backgroundColor: "rgba(0,0,0,0.55)",
+  exploreBtnTitle: {
+    color: "#FFFFFF",
+    fontSize: 15,
+    fontWeight: "700",
+    fontFamily: "Roboto",
   },
-  contentCardAuthorRow: {
+
+  // ── Discover listing screen (Image 2) ──
+  listingTopBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+  },
+  filterBackBtn: {
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
-    marginBottom: 4,
-  },
-  contentCardAvatar: {
-    width: 20,
-    height: 20,
+    backgroundColor: "rgba(85, 158, 253, 0.15)",
+    paddingHorizontal: 10,
+    paddingVertical: 8,
     borderRadius: 10,
+    borderWidth: 1,
+    borderColor: "rgba(85, 158, 253, 0.35)",
+  },
+  filterBackText: {
+    color: "#559EFD",
+    fontSize: 12,
+    fontWeight: "600",
+    fontFamily: "Roboto",
+  },
+  searchBarWrap: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "rgba(11, 34, 83, 0.65)",
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: "rgba(85, 158, 253, 0.3)",
+    paddingHorizontal: 10,
+    height: 38,
+  },
+  searchIcon: {
+    marginRight: 6,
+  },
+  searchInput: {
+    flex: 1,
+    color: "#FFFFFF",
+    fontSize: 13,
+    fontFamily: "Roboto",
+    paddingVertical: 0,
+  },
+
+  // ── Horizontal category pills (Image 2) ──
+  image2FilterSection: {
+    paddingVertical: 6,
+    borderBottomWidth: 1,
+    borderBottomColor: "rgba(255, 255, 255, 0.06)",
+  },
+  filterHeaderLabel: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#FFFFFF",
+    paddingHorizontal: 16,
+    marginBottom: 6,
+    fontFamily: "Roboto",
+  },
+  filterPillsScroll: {
+    paddingHorizontal: 16,
+    gap: 8,
+    alignItems: "center",
+  },
+  image2Pill: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  image2PillText: {
+    fontSize: 12,
+    fontWeight: "700",
+    fontFamily: "Roboto",
+  },
+
+  // ── States & Empty Views ──
+  loadingWrap: {
     alignItems: "center",
     justifyContent: "center",
+    paddingVertical: 60,
+  },
+  loadingText: {
+    color: "#8A9BB8",
+    fontSize: 13,
+    marginTop: 10,
+    fontFamily: "Roboto",
+  },
+  emptyWrap: {
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 24,
+    paddingVertical: 40,
+  },
+  emptyIllustration: {
+    width: 180,
+    height: 180,
+    marginBottom: 14,
+  },
+  emptyTitle: {
+    fontSize: 18,
+    fontWeight: "700",
+    color: "#FFFFFF",
+    fontFamily: "Roboto",
+  },
+  emptySubtitle: {
+    fontSize: 13,
+    color: "#8A9BB8",
+    textAlign: "center",
+    marginTop: 6,
+    lineHeight: 18,
+    fontFamily: "Roboto",
+    maxWidth: 290,
+  },
+  emptyResetBtn: {
+    marginTop: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 10,
+    backgroundColor: "rgba(85, 158, 253, 0.15)",
+    borderWidth: 1,
+    borderColor: "#559EFD",
+  },
+  emptyResetBtnText: {
+    color: "#559EFD",
+    fontSize: 13,
+    fontWeight: "600",
+    fontFamily: "Roboto",
+  },
+  discoverFromMyBtn: {
+    marginTop: 18,
+    borderRadius: 14,
     overflow: "hidden",
   },
-  contentCardAvatarInitial: {
-    fontSize: 10,
+  discoverFromMyGradient: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+  },
+  discoverFromMyBtnText: {
+    color: "#FFFFFF",
+    fontSize: 14,
     fontWeight: "700",
-    color: "#fff",
+    fontFamily: "Roboto",
   },
-  contentCardAuthorName: {
-    fontSize: 10,
-    fontWeight: "600",
-    color: "rgba(255,255,255,0.85)",
-    flex: 1,
-  },
-  contentCardTitle: {
-    fontSize: 11,
-    fontWeight: "700",
-    color: "#fff",
-    lineHeight: 15,
-  },
-  contentTypeBadge: {
+
+  // ── Floating Action Button (FAB) ──
+  fab: {
     position: "absolute",
-    top: 6,
-    right: 6,
-    width: 18,
-    height: 18,
-    borderRadius: 9,
+    right: 20,
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    overflow: "hidden",
+    elevation: 8,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.35,
+    shadowRadius: 6,
+  },
+  fabGradient: {
+    width: "100%",
+    height: "100%",
     alignItems: "center",
     justifyContent: "center",
   },

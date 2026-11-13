@@ -43,7 +43,7 @@ export function KYCProgressCard({ profileData, isProvider, onCompleteKYC }: KYCP
 
   // Tier determination
   let tierName = 'Tier 1 - Basic';
-  let tierColor = Colors.statusInfo;
+  let tierColor: string = Colors.statusInfo;
   if (completionPct >= 100 && isProvider) {
     tierName = 'Sapphire Provider';
     tierColor = Colors.actionPrimary;
@@ -121,7 +121,7 @@ const styles = StyleSheet.create({
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justify: 'space-between',
+    justifyContent: 'space-between',
     marginBottom: spacing.space3,
   },
   titleWrap: {
@@ -149,7 +149,7 @@ const styles = StyleSheet.create({
   },
   progressLabelRow: {
     flexDirection: 'row',
-    justify: 'space-between',
+    justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: 6,
   },
@@ -190,7 +190,7 @@ const styles = StyleSheet.create({
   ctaBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    justify: 'center',
+    justifyContent: 'center',
     gap: spacing.space2,
     paddingVertical: spacing.space2,
   },

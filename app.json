@@ -4,7 +4,7 @@
     "slug": "ambrosia",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/images/icon.png",
+    "icon": "./assets/images/logo.png",
     "scheme": "ambrosia",
     "userInterfaceStyle": "automatic",
     "splash": {
@@ -21,8 +21,8 @@
     },
     "android": {
       "adaptiveIcon": {
-        "foregroundImage": "./assets/images/adaptive-icon.png",
-        "backgroundColor": "#ffffff"
+        "foregroundImage": "./assets/images/logo.png",
+        "backgroundColor": "#001233"
       },
       "package": "com.graderng.ambrosia",
       "intentFilters": [

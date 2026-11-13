@@ -83,6 +83,49 @@ async function resolveCourseInfo(
   return { courseTitle: course.title, order: membership.order };
 }
 
+// ── Helper: resolve circleInfo for content belonging to a circle ──────────────
+
+async function resolveCircleInfo(
+  ctx: any,
+  circleId: string | undefined | null
+): Promise<{ circleId: string; circleName: string; coverImage?: string } | null> {
+  if (!circleId) return null;
+  try {
+    const circle = await ctx.db.get(circleId as any);
+    if (!circle) return null;
+
+    let displayCircleId = circle._id as string;
+    let displayCircleName = circle.name;
+
+    if (circle.parentCircleId) {
+      const parentCircle = await ctx.db.get(circle.parentCircleId);
+      if (parentCircle) {
+        displayCircleId = parentCircle._id as string;
+        displayCircleName = parentCircle.name;
+      }
+    }
+
+    const coverImageUrl = await resolveStorageUrl(ctx, circle.coverImage);
+
+    return {
+      circleId: displayCircleId,
+      circleName: displayCircleName,
+      coverImage: coverImageUrl || undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function resolveStorageUrl(
+  ctx: any,
+  idOrUrl: string | undefined | null
+): Promise<string | null> {
+  if (!idOrUrl) return null;
+  if (idOrUrl.startsWith("http://") || idOrUrl.startsWith("https://")) return idOrUrl;
+  return await ctx.storage.getUrl(idOrUrl).catch(() => null);
+}
+
 // ── Fetch content by ranked IDs (preserves order, resolves storage URLs) ─────
 
 async function fetchContentByIds(ctx: any, contentIds: string[]) {
@@ -104,20 +147,21 @@ async function fetchContentByIds(ctx: any, contentIds: string[]) {
           .filter((q: any) => q.eq(q.field("userId"), content.authorId))
           .first();
 
-        const coverImageUrl = content.coverImageUrl
-          ? await ctx.storage.getUrl(content.coverImageUrl).catch(() => null)
-          : null;
-        const avatarUrl = profile?.avatar
-          ? await ctx.storage.getUrl(profile.avatar).catch(() => null)
-          : null;
+        const coverImageUrl = await resolveStorageUrl(
+          ctx,
+          content.coverImage || content.coverImageUrl
+        );
+        const avatarUrl = await resolveStorageUrl(ctx, profile?.avatar);
 
         // Resolve courseInfo so the Learn tab can filter course-only content
         const courseInfo = await resolveCourseInfo(ctx, "article", contentId);
+        const circleInfo = await resolveCircleInfo(ctx, content.circleId);
 
         items.push({
           ...content,
           coverImageUrl,
           courseInfo: courseInfo ?? undefined,
+          circleInfo: circleInfo ?? undefined,
           contentType: "article" as const,
           author: {
             id: author?._id,
@@ -136,24 +180,26 @@ async function fetchContentByIds(ctx: any, contentIds: string[]) {
           .filter((q: any) => q.eq(q.field("userId"), content.authorId))
           .first();
 
-        const videoUrl = content.videoUrl
-          ? await ctx.storage.getUrl(content.videoUrl).catch(() => null)
-          : null;
-        const posterUrl = content.posterUrl
-          ? await ctx.storage.getUrl(content.posterUrl).catch(() => null)
-          : null;
-        const avatarUrl = profile?.avatar
-          ? await ctx.storage.getUrl(profile.avatar).catch(() => null)
-          : null;
+        const videoUrl = await resolveStorageUrl(
+          ctx,
+          content.video || content.videoUrl
+        );
+        const posterUrl = await resolveStorageUrl(
+          ctx,
+          content.poster || content.posterUrl
+        );
+        const avatarUrl = await resolveStorageUrl(ctx, profile?.avatar);
 
         // Resolve courseInfo so the Learn tab can filter course-only content
         const courseInfo = await resolveCourseInfo(ctx, "reel", contentId);
+        const circleInfo = await resolveCircleInfo(ctx, content.circleId);
 
         items.push({
           ...content,
           videoUrl,
           posterUrl,
           courseInfo: courseInfo ?? undefined,
+          circleInfo: circleInfo ?? undefined,
           contentType: "reel" as const,
           author: {
             id: author?._id,
@@ -191,22 +237,26 @@ async function getRegularFeed(ctx: any, limit: number) {
         .filter((q: any) => q.eq(q.field("userId"), article.authorId))
         .first();
 
-      const coverImageUrl = article.coverImageUrl
-        ? await ctx.storage.getUrl(article.coverImageUrl).catch(() => null)
-        : null;
+      const coverImageUrl = await resolveStorageUrl(
+        ctx,
+        article.coverImage || article.coverImageUrl
+      );
+      const avatarUrl = await resolveStorageUrl(ctx, profile?.avatar);
 
       const courseInfo = await resolveCourseInfo(ctx, "article", article._id as string);
+      const circleInfo = await resolveCircleInfo(ctx, article.circleId);
 
       return {
         ...article,
         coverImageUrl,
         courseInfo: courseInfo ?? undefined,
+        circleInfo: circleInfo ?? undefined,
         contentType: "article" as const,
         author: {
           id: author?._id,
           name: author?.name || profile?.name,
           username: profile?.username,
-          avatar: profile?.avatar,
+          avatar: avatarUrl,
         },
       };
     })
@@ -220,26 +270,31 @@ async function getRegularFeed(ctx: any, limit: number) {
         .filter((q: any) => q.eq(q.field("userId"), reel.authorId))
         .first();
 
-      const videoUrl = reel.videoUrl
-        ? await ctx.storage.getUrl(reel.videoUrl).catch(() => null)
-        : null;
-      const posterUrl = reel.posterUrl
-        ? await ctx.storage.getUrl(reel.posterUrl).catch(() => null)
-        : null;
+      const videoUrl = await resolveStorageUrl(
+        ctx,
+        reel.video || reel.videoUrl
+      );
+      const posterUrl = await resolveStorageUrl(
+        ctx,
+        reel.poster || reel.posterUrl
+      );
+      const avatarUrl = await resolveStorageUrl(ctx, profile?.avatar);
 
       const courseInfo = await resolveCourseInfo(ctx, "reel", reel._id as string);
+      const circleInfo = await resolveCircleInfo(ctx, reel.circleId);
 
       return {
         ...reel,
         videoUrl,
         posterUrl,
         courseInfo: courseInfo ?? undefined,
+        circleInfo: circleInfo ?? undefined,
         contentType: "reel" as const,
         author: {
           id: author?._id,
           name: author?.name || profile?.name,
           username: profile?.username,
-          avatar: profile?.avatar,
+          avatar: avatarUrl,
         },
       };
     })
@@ -327,6 +382,50 @@ export const getUserProfile = internalQuery({
 });
 
 // ============================================================================
+// NOVA API KEY RESOLUTION (Dev vs Production)
+// Dev (__DEV__): prioritizes VITE_NOVA_API_KEY, fallback to NOVA_API_KEY
+// Prod (!__DEV__): prioritizes NOVA_API_KEY, fallback to VITE_NOVA_API_KEY
+// Treats empty strings, "no data", "none", "null", "undefined" as unconfigured.
+// ============================================================================
+
+export function cleanKey(val: string | undefined | null): string | null {
+  if (!val) return null;
+  const trimmed = val.trim();
+  const lower = trimmed.toLowerCase();
+  if (
+    !trimmed ||
+    lower === "no data" ||
+    lower === "none" ||
+    lower === "null" ||
+    lower === "undefined" ||
+    lower === "false"
+  ) {
+    return null;
+  }
+  return trimmed;
+}
+
+export function resolveNovaApiKey(isDev?: boolean): {
+  key: string | null;
+  keySource: "VITE_NOVA_API_KEY" | "NOVA_API_KEY" | "none";
+} {
+  const devKey = cleanKey(process.env.VITE_NOVA_API_KEY);
+  const prodKey = cleanKey(process.env.NOVA_API_KEY);
+
+  if (isDev) {
+    // In dev: prefer VITE_NOVA_API_KEY, fallback to NOVA_API_KEY
+    if (devKey) return { key: devKey, keySource: "VITE_NOVA_API_KEY" };
+    if (prodKey) return { key: prodKey, keySource: "NOVA_API_KEY" };
+    return { key: null, keySource: "none" };
+  } else {
+    // In prod: prefer NOVA_API_KEY, fallback to VITE_NOVA_API_KEY
+    if (prodKey) return { key: prodKey, keySource: "NOVA_API_KEY" };
+    if (devKey) return { key: devKey, keySource: "VITE_NOVA_API_KEY" };
+    return { key: null, keySource: "none" };
+  }
+}
+
+// ============================================================================
 // GENERATE FEED RECOMMENDATIONS
 // Replaces the per-item calculateRecommendationScore loop with a single
 // Nova feed-ranker call. One AI call per user per cache cycle (6 hours).
@@ -336,20 +435,35 @@ export const getUserProfile = internalQuery({
 // ============================================================================
 
 export const generateFeedRecommendations = action({
-  args: { userId: v.id("users") },
+  args: {
+    userId: v.id("users"),
+    isDev: v.optional(v.boolean()),
+  },
   handler: async (ctx, args) => {
     try {
-      const novaKey = process.env.VITE_NOVA_API_KEY;
+      const { key: novaKey, keySource } = resolveNovaApiKey(args.isDev);
       if (!novaKey) {
-        console.warn("Nova API key not configured — skipping feed recommendations");
-        return { success: false, reason: "no_nova_key" };
+        console.warn(
+          `Nova API key not configured (isDev=${args.isDev}) — skipping feed recommendations`
+        );
+        // Clear stale cache so error state displays immediately
+        const existing = await ctx.runQuery(internal.aiRecommendations.getCachedRecommendations, {
+          userId: args.userId,
+          contentType: "all",
+        });
+        if (existing) {
+          await ctx.runMutation(internal.aiRecommendations.deleteRecommendationCache, {
+            cacheId: existing._id,
+          });
+        }
+        return { success: false, reason: "no_nova_key", keySource };
       }
 
       // 1. User context
       const userProfile = await ctx.runQuery(internal.aiRecommendations.buildUserProfile, {
         userId: args.userId,
       });
-      if (!userProfile) return { success: false, reason: "no_profile" };
+      if (!userProfile) return { success: false, reason: "no_profile", keySource };
 
       const profileDoc = await ctx.runQuery(internal.feedAI.getUserProfile, {
         userId: args.userId,
@@ -442,9 +556,16 @@ export const generateFeedRecommendations = action({
       // 4. If batch > 200 items, split into two calls and merge
       const MAX_BATCH = 100;
       let rankedItems: Array<{ id: string; score: number; discovery: boolean; reasons: string[] }> = [];
+      let rankerErrorReason: string | undefined;
+      let rankerErrorMessage: string | undefined;
+      let rankerStatusCode: number | undefined;
 
       if (contentItems.length <= MAX_BATCH) {
-        rankedItems = await callFeedRanker(ctx, novaKey, userProfile, profileDoc, contentItems);
+        const result = await callFeedRanker(ctx, novaKey, userProfile, profileDoc, contentItems);
+        rankedItems = result.items;
+        rankerErrorReason = result.errorReason;
+        rankerErrorMessage = result.errorMessage;
+        rankerStatusCode = result.statusCode;
       } else {
         // Two calls, merge by score
         const batch1 = contentItems.slice(0, MAX_BATCH);
@@ -455,12 +576,31 @@ export const generateFeedRecommendations = action({
           callFeedRanker(ctx, novaKey, userProfile, profileDoc, batch2),
         ]);
 
-        rankedItems = [...result1, ...result2].sort((a, b) => b.score - a.score);
+        rankedItems = [...result1.items, ...result2.items].sort((a, b) => b.score - a.score);
+        rankerErrorReason = result1.errorReason || result2.errorReason;
+        rankerErrorMessage = result1.errorMessage || result2.errorMessage;
+        rankerStatusCode = result1.statusCode || result2.statusCode;
       }
 
       if (rankedItems.length === 0) {
-        console.error("Feed ranker returned no items — keeping existing cache");
-        return { success: false, reason: "empty_ranker_response" };
+        console.error("Feed ranker failed or returned no items:", rankerErrorReason, rankerErrorMessage);
+        // Clear stale cache so error state displays
+        const existing = await ctx.runQuery(internal.aiRecommendations.getCachedRecommendations, {
+          userId: args.userId,
+          contentType: "all",
+        });
+        if (existing) {
+          await ctx.runMutation(internal.aiRecommendations.deleteRecommendationCache, {
+            cacheId: existing._id,
+          });
+        }
+        return {
+          success: false,
+          reason: rankerErrorReason || "empty_ranker_response",
+          keySource,
+          error: rankerErrorMessage,
+          statusCode: rankerStatusCode,
+        };
       }
 
       // 5. Verify self-check: warn if item count doesn't match
@@ -511,18 +651,25 @@ export const generateFeedRecommendations = action({
 
       const discoveryCount = rankedItems.filter((r) => r.discovery).length;
       console.log(
-        `✅ Feed ranked for ${args.userId}: ${rankedIds.length} items, ${discoveryCount} discovery`
+        `✅ Feed ranked for ${args.userId}: ${rankedIds.length} items, ${discoveryCount} discovery (via ${keySource})`
       );
 
-      return { success: true, count: rankedIds.length, discoveryCount };
+      return { success: true, count: rankedIds.length, discoveryCount, keySource };
     } catch (error) {
       console.error("Error generating feed recommendations:", error);
-      return { success: false, error: String(error) };
+      return { success: false, reason: "exception", error: String(error) };
     }
   },
 });
 
 // ── Nova feed-ranker call ─────────────────────────────────────────────────────
+
+interface FeedRankerResult {
+  items: Array<{ id: string; score: number; discovery: boolean; reasons: string[] }>;
+  errorReason?: string;
+  errorMessage?: string;
+  statusCode?: number;
+}
 
 async function callFeedRanker(
   ctx: any,
@@ -530,7 +677,7 @@ async function callFeedRanker(
   userProfile: any,
   profileDoc: any,
   contentItems: any[]
-): Promise<Array<{ id: string; score: number; discovery: boolean; reasons: string[] }>> {
+): Promise<FeedRankerResult> {
   const profileInterests = (profileDoc?.interests ?? []).join(", ");
 
   const dynamicInterests = (userProfile.dynamicInterests ?? [])
@@ -562,52 +709,85 @@ async function callFeedRanker(
 
   const startTime = Date.now();
 
-  const response = await fetch("https://api.nova.amazon.com/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "Authorization": `Bearer ${novaKey}`,
-    },
-    body: JSON.stringify({
-      model: "nova-2-lite-v1",
-      messages: [
-        {
-          role: "user",
-          content: [{ type: "text", text: prompt }],
-        },
-      ],
-    }),
-  });
+  try {
+    const response = await fetch("https://api.nova.amazon.com/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${novaKey}`,
+      },
+      body: JSON.stringify({
+        model: "nova-2-lite-v1",
+        messages: [
+          {
+            role: "user",
+            content: [{ type: "text", text: prompt }],
+          },
+        ],
+      }),
+    });
 
-  const latencyMs = Date.now() - startTime;
+    const latencyMs = Date.now() - startTime;
 
-  await ctx.runMutation(internal.recommendationMetrics.trackNovaAPIUsage, {
-    endpoint: "feed-ranker",
-    contentType: "feed",
-    tokensUsed: 0, // filled below if response ok
-    latencyMs,
-    success: response.ok,
-    errorMessage: response.ok ? undefined : response.statusText,
-  });
+    await ctx.runMutation(internal.recommendationMetrics.trackNovaAPIUsage, {
+      endpoint: "feed-ranker",
+      contentType: "feed",
+      tokensUsed: 0, // filled below if response ok
+      latencyMs,
+      success: response.ok,
+      errorMessage: response.ok ? undefined : response.statusText,
+    });
 
-  if (!response.ok) {
-    console.error("Nova feed-ranker error:", response.statusText);
-    return [];
+    if (!response.ok) {
+      const errorBody = await response.text().catch(() => response.statusText);
+      console.error(`Nova feed-ranker error (${response.status}):`, errorBody);
+
+      let errorReason = "nova_api_error";
+      if (response.status === 401 || response.status === 403) {
+        errorReason = "invalid_nova_key";
+      } else if (response.status === 429) {
+        errorReason = "nova_rate_limited";
+      } else if (response.status >= 500) {
+        errorReason = "nova_server_error";
+      }
+
+      return {
+        items: [],
+        errorReason,
+        errorMessage: `HTTP ${response.status}: ${errorBody.slice(0, 150)}`,
+        statusCode: response.status,
+      };
+    }
+
+    const data = await response.json();
+
+    // Update token count now that we have it
+    await ctx.runMutation(internal.recommendationMetrics.trackNovaAPIUsage, {
+      endpoint: "feed-ranker",
+      contentType: "feed",
+      tokensUsed: data.usage?.total_tokens ?? 0,
+      latencyMs,
+      success: true,
+    });
+
+    const text = data.choices?.[0]?.message?.content ?? "";
+    const items = parseFeedRankerResponse(text);
+    if (items.length === 0) {
+      return {
+        items: [],
+        errorReason: "empty_ranker_response",
+        errorMessage: "Nova returned no ranked items or invalid JSON",
+      };
+    }
+    return { items };
+  } catch (netErr) {
+    console.error("Network error reaching Nova API:", netErr);
+    return {
+      items: [],
+      errorReason: "network_error",
+      errorMessage: String(netErr),
+    };
   }
-
-  const data = await response.json();
-
-  // Update token count now that we have it
-  await ctx.runMutation(internal.recommendationMetrics.trackNovaAPIUsage, {
-    endpoint: "feed-ranker",
-    contentType: "feed",
-    tokensUsed: data.usage?.total_tokens ?? 0,
-    latencyMs,
-    success: true,
-  });
-
-  const text = data.choices?.[0]?.message?.content ?? "";
-  return parseFeedRankerResponse(text);
 }
 
 // ── Prompt builder ─────────────────────────────────────────────────────────────

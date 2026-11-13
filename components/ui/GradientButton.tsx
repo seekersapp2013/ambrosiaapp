@@ -65,13 +65,14 @@ export function GradientButton({
   const C = useColors();
   const isDisabled = disabled || loading;
 
-  // Gradient / fill colors per variant
-  const gradientColors: readonly string[] =
+  // Gradient / fill colors per variant — richer 3-stop ramp for a glossy,
+  // slightly skeuomorphic finish (bright top → mid → deep bottom).
+  const gradientColors: readonly [string, string, ...string[]] =
     variant === "primary"
-      ? C.palette.gradientPrimary
+      ? ["#E8313A", "#C20D18", "#7A000A"]
       : variant === "success"
-        ? C.palette.gradientSuccess
-        : [C.actionDestructive, C.actionDestructive];
+        ? ["#19F23A", "#00C21F", "#00870F"]
+        : ["#F26368", C.actionDestructive, "#C62229"];
 
   const shadow =
     variant === "primary"
@@ -101,11 +102,19 @@ export function GradientButton({
       ]}
     >
       <LinearGradient
-        colors={gradientColors as string[]}
+        colors={gradientColors}
         start={{ x: 0.5, y: 0 }}
         end={{ x: 0.5, y: 1 }}
         style={[styles.gradient, { height, borderRadius: radius.radiusMD }]}
       >
+        {/* Top sheen — soft white highlight on the upper half for a glossy look */}
+        <LinearGradient
+          colors={["rgba(255,255,255,0.35)", "rgba(255,255,255,0.08)", "rgba(255,255,255,0)"]}
+          start={{ x: 0.5, y: 0 }}
+          end={{ x: 0.5, y: 1 }}
+          style={styles.sheen}
+          pointerEvents="none"
+        />
         {loading ? (
           <ActivityIndicator color={labelColor} />
         ) : (
@@ -142,6 +151,15 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     paddingHorizontal: 24,
     overflow: "hidden",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.18)",
+  },
+  sheen: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    height: "55%",
   },
   content: {
     flexDirection: "row",

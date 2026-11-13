@@ -13,7 +13,9 @@
     "lint": "expo lint",
     "build:android:cloud": "eas build --platform android --profile apk --non-interactive",
     "migrate:tiering": "cross-env NODE_TLS_REJECT_UNAUTHORIZED=0 npx convex run tierSeed:migrateProvidersCli",
-    "admin:add": "cross-env NODE_TLS_REJECT_UNAUTHORIZED=0 npx convex run adminUsers:makeUserAdminCli"
+    "admin:add": "cross-env NODE_TLS_REJECT_UNAUTHORIZED=0 npx convex run adminUsers:makeUserAdminCli",
+    "circles:purge": "cross-env NODE_TLS_REJECT_UNAUTHORIZED=0 npx convex run circleSeed:purgeAllCircles",
+    "circles:seed": "cross-env NODE_TLS_REJECT_UNAUTHORIZED=0 npx convex run circleSeed:seedCategoryCircles"
   },
   "jest": {
     "preset": "jest-expo"

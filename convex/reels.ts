@@ -2,7 +2,7 @@ import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { api, internal } from "./_generated/api";
-import { hasPermission } from "./moderationHelpers";
+import { hasPermission, notifyContentCreator } from "./moderationHelpers";
 
 // Create a new reel
 export const createReel = mutation({
@@ -20,6 +20,10 @@ export const createReel = mutation({
     // Circle content fields
     circleId: v.optional(v.id("circles")),
     isCircleOnly: v.optional(v.boolean()),
+    // Category fields
+    categoryIds: v.optional(v.array(v.id("categories"))),
+    categories: v.optional(v.array(v.string())),
+    category: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
@@ -57,6 +61,25 @@ export const createReel = mutation({
       }
     }
 
+    // Duplicate submission guard: prevent identical pulse submissions within 30 seconds
+    const recentReel = await ctx.db
+      .query("reels")
+      .withIndex("by_author", (q) => q.eq("authorId", userId))
+      .order("desc")
+      .first();
+
+    if (
+      recentReel &&
+      recentReel.video === args.video &&
+      Date.now() - recentReel.createdAt < 30_000
+    ) {
+      console.log("Duplicate reel creation prevented for user:", userId);
+      return {
+        reelId: recentReel._id,
+        requiresApproval: recentReel.approvalStatus === "PENDING",
+      };
+    }
+
     // Check if reels require approval
     const settings = await ctx.db.query("moderationSettings").first();
     let requiresApproval = settings?.reelsRequireApproval ?? true;
@@ -73,6 +96,9 @@ export const createReel = mutation({
       durationS: args.durationS,
       caption: args.caption,
       tags: args.tags,
+      categoryIds: args.categoryIds,
+      categories: args.categories,
+      category: args.category ?? (args.categories && args.categories.length > 0 ? args.categories[0] : undefined),
       isSensitive: args.isSensitive,
       isPublic: args.isPublic,
       isGated: args.isGated,
@@ -97,7 +123,53 @@ export const createReel = mutation({
         submittedBy: userId,
         createdAt: now,
       });
+
+      const pulseTitle = args.caption ? (args.caption.length > 30 ? args.caption.slice(0, 30) + '...' : args.caption) : 'New Pulse';
+
+      // Notify content creator that pulse was submitted and is under review
+      await notifyContentCreator(ctx, {
+        userId,
+        type: "CONTENT_SUBMITTED_FOR_REVIEW",
+        title: "Pulse Submitted for Review",
+        message: `Your pulse "${pulseTitle}" has been submitted and is currently under review by our moderation team.`,
+        contentType: "reel",
+        contentId: reelId as string,
+      });
+
+      // Notify active moderators about content waiting for review
+      try {
+        const adminAssignments = await ctx.db
+          .query("moderationAssignments")
+          .withIndex("by_user_active")
+          .filter((q) => q.eq(q.field("isActive"), true))
+          .collect();
+
+        for (const assignment of adminAssignments) {
+          if (assignment.userId !== userId) {
+            await notifyContentCreator(ctx, {
+              userId: assignment.userId,
+              type: "PENDING_APPROVAL_NOTIFICATION",
+              title: "New Pulse Awaiting Approval",
+              message: `A new pulse was submitted for moderation review.`,
+              contentType: "reel",
+              contentId: reelId as string,
+              actorUserId: userId,
+            });
+          }
+        }
+      } catch (e) {
+        console.error("Failed to notify moderators:", e);
+      }
     } else {
+      // Notify content creator that pulse is live
+      await notifyContentCreator(ctx, {
+        userId,
+        type: "CONTENT_PUBLISHED",
+        title: "Pulse Published",
+        message: `Your pulse has been published and is now live!`,
+        contentType: "reel",
+        contentId: reelId as string,
+      });
       // Only notify followers if reel is published immediately
       const followers = await ctx.db
         .query("follows")
@@ -186,7 +258,7 @@ export const createReel = mutation({
       }
     }
 
-    return reelId;
+    return { reelId, requiresApproval };
   },
 });
 
@@ -279,13 +351,31 @@ export const listReels = query({
           .filter((q) => q.eq(q.field("userId"), reel.authorId))
           .first();
 
+        const videoUrl = reel.video
+          ? (reel.video.startsWith("http")
+              ? reel.video
+              : await ctx.storage.getUrl(reel.video).catch(() => null))
+          : null;
+        const posterUrl = reel.poster
+          ? (reel.poster.startsWith("http")
+              ? reel.poster
+              : await ctx.storage.getUrl(reel.poster).catch(() => null))
+          : null;
+        const avatarUrl = profile?.avatar
+          ? (profile.avatar.startsWith("http")
+              ? profile.avatar
+              : await ctx.storage.getUrl(profile.avatar).catch(() => null))
+          : null;
+
         return {
           ...reel,
+          videoUrl,
+          posterUrl,
           author: {
             id: author?._id,
             name: author?.name || profile?.name,
             username: profile?.username,
-            avatar: profile?.avatar,
+            avatar: avatarUrl,
           },
         };
       })
@@ -500,5 +590,52 @@ export const getMyPendingReels = query({
       .collect();
 
     return reels;
+  },
+});
+
+// Update reel
+export const updateReel = mutation({
+  args: {
+    reelId: v.id("reels"),
+    caption: v.optional(v.string()),
+    poster: v.optional(v.string()),
+    tags: v.optional(v.array(v.string())),
+    categoryIds: v.optional(v.array(v.id("categories"))),
+    categories: v.optional(v.array(v.string())),
+    category: v.optional(v.string()),
+    isSensitive: v.optional(v.boolean()),
+    isPublic: v.optional(v.boolean()),
+    isGated: v.optional(v.boolean()),
+    priceToken: v.optional(v.string()),
+    priceAmount: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) throw new Error("Not authenticated");
+
+    const reel = await ctx.db.get(args.reelId);
+    if (!reel) throw new Error("Reel not found");
+    if (reel.authorId !== userId) throw new Error("Not authorized");
+
+    const patchData: any = { updatedAt: Date.now() };
+    if (args.caption !== undefined) patchData.caption = args.caption?.trim();
+    if (args.poster !== undefined) patchData.poster = args.poster;
+    if (args.tags !== undefined) patchData.tags = args.tags;
+    if (args.categoryIds !== undefined) patchData.categoryIds = args.categoryIds;
+    if (args.categories !== undefined) {
+      patchData.categories = args.categories;
+      if (!args.category && args.categories.length > 0) {
+        patchData.category = args.categories[0];
+      }
+    }
+    if (args.category !== undefined) patchData.category = args.category;
+    if (args.isSensitive !== undefined) patchData.isSensitive = args.isSensitive;
+    if (args.isPublic !== undefined) patchData.isPublic = args.isPublic;
+    if (args.isGated !== undefined) patchData.isGated = args.isGated;
+    if (args.priceToken !== undefined) patchData.priceToken = args.priceToken;
+    if (args.priceAmount !== undefined) patchData.priceAmount = args.priceAmount;
+
+    await ctx.db.patch(args.reelId, patchData);
+    return args.reelId;
   },
 });

@@ -1,379 +1,1041 @@
-import React, { useState } from "react";
+import React, { useState, useMemo } from "react";
 import {
-  View, Text, TouchableOpacity, StyleSheet,
-  ScrollView, Image, ActivityIndicator, Linking,
+  View,
+  Text,
+  TouchableOpacity,
+  StyleSheet,
+  ScrollView,
+  Image,
+  ActivityIndicator,
+  Alert,
+  ImageSourcePropType,
 } from "react-native";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import { useQuery } from "convex/react";
+import { LinearGradient } from "expo-linear-gradient";
+import { useQuery, useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
-import { Colors } from "@/tokens/colors";
-import { typeScale } from "@/tokens/typography";
-import { spacing } from "@/tokens/spacing";
-import { radius } from "@/tokens/radius";
+import { Id } from "@/convex/_generated/dataModel";
 import { AppBackground } from "@/components/AppBackground";
-import { MobileCard } from "@/components/MobileCard";
-import { ScreenHeader } from "@/components/ui/ScreenHeader";
-import { PrimaryButton, SecondaryButton } from "@/components/ui/Button";
-import { BookingCalendar, type CalendarSelection } from "@/components/booking/BookingCalendar";
-import { BookingConfirmation } from "@/components/booking/BookingConfirmation";
+import { TopNav } from "@/components/TopNav";
+import { useTabBarHeight } from "@/utils/useDeviceClass";
+import { SignatureProviderCard } from "@/components/booking/SignatureProviderCard";
 
-// ─── Types ────────────────────────────────────────────────────────────────────
-type ViewMode = "details" | "calendar" | "confirmation" | "success";
+type BookingStep = "profile" | "mode" | "datetime" | "confirm" | "confirmed";
+type ConsultationMode = "ONLINE" | "IN_PERSON";
 
-const DAY_LABELS = ["monday","tuesday","wednesday","thursday","friday","saturday","sunday"];
-const DAY_SHORT  = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+const SPECIALTY_IMAGE_MAP: Record<string, ImageSourcePropType> = {
+  "general practice": require("@/assets/images/bk1.png"),
+  cardiology: require("@/assets/images/bk2.png"),
+  "obstetrics & gynaecology": require("@/assets/images/bk3.png"),
+  dermatology: require("@/assets/images/bk4.png"),
+  pediatrics: require("@/assets/images/bk5.png"),
+  "mental health": require("@/assets/images/bk6.png"),
+  "food nutritionist": require("@/assets/images/bk7.png"),
+  neurology: require("@/assets/images/bk8.png"),
+  "fitness coach": require("@/assets/images/bk9.png"),
+  veterinary: require("@/assets/images/bk10.png"),
+};
 
-function formatTime(t: string): string {
-  const [h, m] = t.split(":").map(Number);
-  const ampm = h >= 12 ? "PM" : "AM";
-  return `${h % 12 || 12}:${m.toString().padStart(2, "0")} ${ampm}`;
+const TIME_COLUMNS = [
+  {
+    header: "MORNING",
+    slots: [
+      { label: "9.00 am", value: "09:00" },
+      { label: "10.00 am", value: "10:00" },
+      { label: "11.00 am", value: "11:00" },
+    ],
+  },
+  {
+    header: "NOON",
+    slots: [
+      { label: "12.00 pm", value: "12:00" },
+      { label: "1.00 pm", value: "13:00" },
+      { label: "2.00 pm", value: "14:00" },
+    ],
+  },
+  {
+    header: "EVENING",
+    slots: [
+      { label: "4.00 pm", value: "16:00" },
+      { label: "5.00 pm", value: "17:00" },
+      { label: "6.00 pm", value: "18:00" },
+    ],
+  },
+];
+
+function formatMoney(amount: number, currency: string): string {
+  const sym =
+    currency === "NGN"
+      ? "N"
+      : currency === "GBP"
+      ? "£"
+      : currency === "EUR"
+      ? "€"
+      : "$";
+  return `${sym}${amount.toLocaleString("en-US", {
+    minimumFractionDigits: amount % 1 === 0 ? 0 : 2,
+    maximumFractionDigits: 2,
+  })}`;
 }
 
-// ─── Availability Schedule Row ───────────────────────────────────────────────
-function ScheduleRow({ day, schedule }: { day: string; schedule: { start: string; end: string; available: boolean } }) {
-  return (
-    <View style={styles.scheduleRow}>
-      <Text style={[styles.scheduleDay, !schedule.available && styles.scheduleDayOff]} allowFontScaling={false}>
-        {day}
-      </Text>
-      {schedule.available ? (
-        <Text style={styles.scheduleHours} allowFontScaling={false}>
-          {formatTime(schedule.start)} – {formatTime(schedule.end)}
-        </Text>
-      ) : (
-        <Text style={styles.scheduleOff} allowFontScaling={false}>Unavailable</Text>
-      )}
-    </View>
-  );
+function extractExperience(aboutUser?: string, yearsExp?: number | null): string {
+  if (yearsExp && yearsExp > 0) return `${yearsExp}yrs experience`;
+  if (aboutUser) {
+    const match = aboutUser.match(/(\d+\s*yrs?\s*experience)/i);
+    if (match) return match[1].replace(/\s+/g, " ");
+  }
+  return "5yrs experience";
 }
 
-// ─── Main Screen ──────────────────────────────────────────────────────────────
+function formatDateReadable(dateStr: string): string {
+  try {
+    const d = new Date(`${dateStr}T00:00:00`);
+    return d.toLocaleDateString("en-US", {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    });
+  } catch {
+    return dateStr;
+  }
+}
+
+function formatTimeReadable(time24: string): string {
+  const [h, m] = time24.split(":").map(Number);
+  const ampm = h >= 12 ? "Pm" : "Am";
+  const hr = h % 12 || 12;
+  return `${hr}.${m.toString().padStart(2, "0")} ${ampm} (WAT)`;
+}
+
 export default function BookingDetailScreen() {
   const router = useRouter();
-  const { id, referralId } = useLocalSearchParams<{ id: string; referralId?: string }>();
+  const tabBarHeight = useTabBarHeight();
+  const { id, condition, referralId } = useLocalSearchParams<{
+    id: string;
+    condition?: string;
+    referralId?: string;
+  }>();
 
-  const [viewMode, setViewMode] = useState<ViewMode>("details");
-  const [selection, setSelection] = useState<CalendarSelection | null>(null);
-  const [successBookingId, setSuccessBookingId] = useState("");
+  const [step, setStep] = useState<BookingStep>("profile");
+  const [consultationMode, setConsultationMode] =
+    useState<ConsultationMode>("ONLINE");
 
-  // Guard: only query when id looks like a real Convex ID (not a reserved word)
-  // Convex IDs are alphanumeric strings, never plain words like "new", "providers", etc.
-  const isValidId = !!id && id.length > 10 && !["new","providers","history","settings","events","provider-signup","create-event","my-sessions","live-session","recordings","referrals","referral-detail","event-detail","booking-detail"].includes(id);
+  const today = useMemo(() => new Date(), []);
+  const [calYear, setCalYear] = useState(today.getFullYear());
+  const [calMonth, setCalMonth] = useState(today.getMonth()); // 0-11
+  const [selectedDay, setSelectedDay] = useState(today.getDate());
+  const [selectedTime, setSelectedTime] = useState("10:00");
 
-  // Try to load as a provider (userId) first
+  const [isPaying, setIsPaying] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [confirmedBookingId, setConfirmedBookingId] =
+    useState<Id<"bookings"> | null>(null);
+
+  const isValidId =
+    !!id &&
+    id.length > 10 &&
+    ![
+      "new",
+      "providers",
+      "categories",
+      "history",
+      "settings",
+      "events",
+      "provider-signup",
+      "create-event",
+      "my-sessions",
+      "live-session",
+      "recordings",
+      "referrals",
+      "referral-detail",
+      "event-detail",
+      "booking-detail",
+    ].includes(id);
+
+  const currentUser = useQuery(api.users.viewer);
+  const myWallet = useQuery(
+    api.wallets.getMyWallet.getMyWallet,
+    currentUser?._id ? { userId: currentUser._id } : "skip"
+  );
+
   const providerSubscription = useQuery(
     api.bookingSubscribers.getSubscriberByUserId,
-    isValidId ? { userId: id as any } : "skip"
+    isValidId ? { userId: id as Id<"users"> } : "skip"
   );
   const providerProfile = useQuery(
     api.profiles.getProfileByUserId,
-    isValidId ? { userId: id as any } : "skip"
+    isValidId ? { userId: id as Id<"users"> } : "skip"
   );
   const avatarUrl = useQuery(
     api.files.getFileUrl,
     providerProfile?.avatar ? { storageId: providerProfile.avatar } : "skip"
   );
 
+  const payForBooking = useMutation(api.bookingPayment.payForBooking);
+  const createBooking = useMutation(api.bookings.createBooking);
+  const cancelBooking = useMutation(api.bookings.cancelBooking);
+  const rescheduleBooking = useMutation(api.bookings.rescheduleBooking);
+
   const isLoading =
-    isValidId && (providerSubscription === undefined || providerProfile === undefined);
+    isValidId &&
+    (providerSubscription === undefined || providerProfile === undefined);
 
-  // Provider info composite
-  const providerInfo = providerSubscription && providerProfile ? {
-    userId: id!,
-    name: providerProfile.name ?? providerProfile.username ?? "Provider",
-    jobTitle: providerSubscription.jobTitle,
-    specialization: providerSubscription.specialization,
-    avatar: avatarUrl ?? undefined,
-    currency: (providerSubscription as any).sessionCurrency ?? "USD",
-    oneOnOnePrice: providerSubscription.oneOnOnePrice ?? providerSubscription.sessionPrice,
-    groupSessionPrice: providerSubscription.groupSessionPrice,
-    aboutUser: providerSubscription.aboutUser,
-    offerDescription: providerSubscription.offerDescription,
-    openHours: providerSubscription.openHours,
-    xLink: providerSubscription.xLink,
-    linkedInLink: providerSubscription.linkedInLink,
-  } : null;
+  const selectedDateStr = useMemo(() => {
+    const mm = String(calMonth + 1).padStart(2, "0");
+    const dd = String(selectedDay).padStart(2, "0");
+    return `${calYear}-${mm}-${dd}`;
+  }, [calYear, calMonth, selectedDay]);
 
-  // ── Shared back logic ────────────────────────────────────────────────────
-  function handleBack() {
-    if (viewMode === "calendar")      { setViewMode("details"); return; }
-    if (viewMode === "confirmation")  { setViewMode("calendar"); return; }
-    if (viewMode === "success")       { router.replace("/(tabs)/booking" as any); return; }
-    router.replace("/(tabs)/booking" as any);
+  const daysInMonth = useMemo(
+    () => new Date(calYear, calMonth + 1, 0).getDate(),
+    [calYear, calMonth]
+  );
+
+  const monthLabel = useMemo(() => {
+    const d = new Date(calYear, calMonth, 1);
+    return d.toLocaleDateString("en-US", { month: "long" });
+  }, [calYear, calMonth]);
+
+  const handlePrevMonth = () => {
+    if (calMonth === 0) {
+      setCalMonth(11);
+      setCalYear((y) => y - 1);
+    } else {
+      setCalMonth((m) => m - 1);
+    }
+    setSelectedDay(1);
+  };
+
+  const handleNextMonth = () => {
+    if (calMonth === 11) {
+      setCalMonth(0);
+      setCalYear((y) => y + 1);
+    } else {
+      setCalMonth((m) => m + 1);
+    }
+    setSelectedDay(1);
+  };
+
+  const handleBack = () => {
+    if (step === "mode") {
+      setStep("profile");
+      return;
+    }
+    if (step === "datetime") {
+      setStep(confirmedBookingId ? "confirmed" : "mode");
+      return;
+    }
+    if (step === "confirm") {
+      setStep("datetime");
+      return;
+    }
+    if (step === "confirmed") {
+      router.replace("/(tabs)/booking" as any);
+      return;
+    }
+    router.back();
+  };
+
+  if (!isValidId) {
+    return (
+      <AppBackground>
+        <TopNav variant="feed" feedLabel="BOOKING" />
+        <View style={styles.center}>
+          <Text style={styles.errorText} allowFontScaling={false}>
+            Provider not found.
+          </Text>
+          <TouchableOpacity
+            style={styles.retryBtn}
+            onPress={() => router.replace("/(tabs)/booking" as any)}
+          >
+            <Text style={styles.retryBtnText} allowFontScaling={false}>
+              Back to Booking
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </AppBackground>
+    );
   }
-
-  const headerTitle =
-    viewMode === "details"      ? "Provider Details" :
-    viewMode === "calendar"     ? "Choose a Time"    :
-    viewMode === "confirmation" ? "Confirm Booking"  :
-                                  "Booking Confirmed";
 
   if (isLoading) {
     return (
       <AppBackground>
-        <ScreenHeader title="Loading…" onBack={() => router.replace("/(tabs)/booking" as any)} />
-        <View style={styles.loadingWrap}>
-          <ActivityIndicator size="large" color={Colors.actionPrimary} />
+        <TopNav variant="feed" feedLabel="BOOKING" />
+        <View style={styles.center}>
+          <ActivityIndicator size="large" color="#00E600" />
         </View>
       </AppBackground>
     );
   }
 
-  if (!providerInfo) {
+  if (!providerSubscription || !providerProfile) {
     return (
       <AppBackground>
-        <ScreenHeader title="Not Found" onBack={() => router.replace("/(tabs)/booking" as any)} />
-        <View style={styles.loadingWrap}>
-          <Ionicons name="alert-circle-outline" size={48} color={Colors.statusDanger} />
-          <Text style={styles.notFoundText} allowFontScaling={false}>Provider not found</Text>
-          <SecondaryButton label="Go Back" onPress={() => router.replace("/(tabs)/booking" as any)} style={{ marginTop: spacing.space4 }} />
+        <TopNav variant="feed" feedLabel="BOOKING" />
+        <View style={styles.center}>
+          <Text style={styles.errorText} allowFontScaling={false}>
+            This provider is unavailable for booking.
+          </Text>
+          <TouchableOpacity
+            style={styles.retryBtn}
+            onPress={() => router.back()}
+          >
+            <Text style={styles.retryBtnText} allowFontScaling={false}>
+              Go Back
+            </Text>
+          </TouchableOpacity>
         </View>
       </AppBackground>
     );
   }
+
+  const providerName =
+    providerProfile.name || providerProfile.username || providerSubscription.jobTitle;
+  const specialization = providerSubscription.specialization || "General Practice";
+  const currency = (providerSubscription as any).sessionCurrency || "USD";
+  const feeAmount =
+    providerSubscription.oneOnOnePrice ?? providerSubscription.sessionPrice ?? 50;
+  const experienceLabel = extractExperience(
+    providerSubscription.aboutUser,
+    (providerSubscription as any).yearsOfExperience
+  );
+  const locationLabel =
+    (providerSubscription as any).practiceLocation || specialization;
+  const modes = (providerSubscription as any).consultationModes as
+    | string[]
+    | undefined;
+  const modesLabel =
+    modes && modes.length === 1
+      ? modes[0] === "ONLINE"
+        ? "Online"
+        : "In-Person"
+      : "Online / In-Person";
+  const thumbnailSource =
+    SPECIALTY_IMAGE_MAP[specialization.toLowerCase()] ??
+    SPECIALTY_IMAGE_MAP["general practice"];
+  const conditionTitle =
+    condition ||
+    ((providerSubscription as any).specialtiesList?.[0] ?? specialization);
+
+  const walletBalance =
+    (myWallet?.balances?.[
+      currency as keyof typeof myWallet.balances
+    ] as number | undefined) ?? 0;
+
+  const handleConfirmAndPay = async () => {
+    setErrorMsg(null);
+    setIsPaying(true);
+    try {
+      if (confirmedBookingId) {
+        // Reschedule existing confirmed booking
+        await rescheduleBooking({
+          bookingId: confirmedBookingId,
+          newDate: selectedDateStr,
+          newTime: selectedTime,
+        });
+        setStep("confirmed");
+        return;
+      }
+
+      const paymentRes = await payForBooking({
+        providerId: id as Id<"users">,
+        amount: feeAmount,
+        currency,
+        sessionDate: selectedDateStr,
+        sessionTime: selectedTime,
+        duration: 60,
+        sessionType: "ONE_ON_ONE",
+      });
+
+      const bookingId = await createBooking({
+        providerId: id as Id<"users">,
+        sessionDate: selectedDateStr,
+        sessionTime: selectedTime,
+        duration: 60,
+        paymentTxHash: paymentRes.transactionId,
+        consultationMode,
+        conditionCategory: conditionTitle,
+        ...(referralId ? { referralId: referralId as Id<"referrals"> } : {}),
+      });
+
+      setConfirmedBookingId(bookingId);
+      setStep("confirmed");
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Payment or booking failed. Please try again.");
+    } finally {
+      setIsPaying(false);
+    }
+  };
+
+  const handleCancelConfirmed = async () => {
+    if (!confirmedBookingId) {
+      router.replace("/(tabs)/booking" as any);
+      return;
+    }
+    try {
+      await cancelBooking({ bookingId: confirmedBookingId });
+      Alert.alert("Cancelled", "Your booking has been cancelled.");
+      router.replace("/(tabs)/booking" as any);
+    } catch (err: any) {
+      Alert.alert("Error", err?.message || "Could not cancel booking.");
+    }
+  };
 
   return (
     <AppBackground>
-      <ScreenHeader title={headerTitle} onBack={handleBack} />
+      <View style={styles.container}>
+        <TopNav variant="feed" feedLabel="BOOKING" />
 
-      {/* ── DETAILS VIEW ─────────────────────────────────────────── */}
-      {viewMode === "details" && (
-        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-          <MobileCard>
-            {/* Hero */}
-            <View style={styles.hero}>
-              {providerInfo.avatar ? (
-                <Image source={{ uri: providerInfo.avatar }} style={styles.heroAvatar}
-                  accessibilityLabel={`${providerInfo.name} profile photo`} />
-              ) : (
-                <View style={styles.heroAvatarFallback}>
-                  <Text style={styles.heroInitial} allowFontScaling={false}>
-                    {providerInfo.name.charAt(0).toUpperCase()}
+        <ScrollView
+          style={styles.scroll}
+          contentContainerStyle={[
+            styles.scrollContent,
+            { paddingBottom: tabBarHeight + 28 },
+          ]}
+          showsVerticalScrollIndicator={false}
+        >
+          {/* Top Header Row: Back Arrow + Book a Doctor | Specialty Thumbnail */}
+          <View style={styles.topHeaderRow}>
+            <View style={styles.topHeaderLeft}>
+              <TouchableOpacity
+                onPress={handleBack}
+                style={styles.backBtn}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                accessibilityRole="button"
+                accessibilityLabel="Go back"
+              >
+                <Ionicons name="arrow-back" size={24} color="#FFFFFF" />
+              </TouchableOpacity>
+              <Text style={styles.bookADoctorText} allowFontScaling={false}>
+                Book a Doctor
+              </Text>
+            </View>
+
+            {step !== "confirmed" && (
+              <View style={styles.thumbWrap}>
+                <Image
+                  source={thumbnailSource}
+                  style={styles.thumbImage}
+                  resizeMode="contain"
+                />
+              </View>
+            )}
+          </View>
+
+          {/* ── STEP 5: BOOKING CONFIRMED ── */}
+          {step === "confirmed" ? (
+            <View>
+              <View style={styles.confirmedHero}>
+                <Ionicons name="checkmark-circle" size={68} color="#00E600" />
+                <Text style={styles.confirmedTitle} allowFontScaling={false}>
+                  Booking Confirmed!
+                </Text>
+                <Text style={styles.confirmedSub} allowFontScaling={false}>
+                  Your Appointment has been scheduled
+                </Text>
+              </View>
+
+              <SignatureProviderCard
+                name={providerName}
+                experience={experienceLabel}
+                location={locationLabel}
+                rating={(providerSubscription as any).averageRating ?? 5}
+                modesLabel={modesLabel}
+                roleLabel={providerSubscription.jobTitle}
+                isCertified
+                avatarUrl={avatarUrl}
+                compactPhoto
+              />
+
+              <View style={[styles.summaryCard, { marginTop: 14 }]}>
+                <SummaryRow
+                  icon="videocam"
+                  label="Consultation Type"
+                  value={consultationMode === "ONLINE" ? "Online" : "In-person"}
+                />
+                <View style={styles.summaryDivider} />
+                <SummaryRow
+                  icon="calendar"
+                  label="Date"
+                  value={formatDateReadable(selectedDateStr)}
+                />
+                <View style={styles.summaryDivider} />
+                <SummaryRow
+                  icon="time"
+                  label="Time"
+                  value={formatTimeReadable(selectedTime)}
+                />
+                <View style={styles.summaryDivider} />
+                <SummaryRow
+                  icon="cash-outline"
+                  label="Consultation Fee"
+                  value={formatMoney(feeAmount, currency)}
+                />
+              </View>
+
+              <View style={styles.confirmedActionsRow}>
+                <View style={styles.confirmedRedBadge}>
+                  <Ionicons name="checkmark-circle" size={18} color="#FFFFFF" />
+                  <Text style={styles.confirmedRedText} allowFontScaling={false}>
+                    CONFIRMED
                   </Text>
                 </View>
-              )}
-              <Text style={styles.heroName} allowFontScaling={false}>{providerInfo.name}</Text>
-              <Text style={styles.heroTitle} allowFontScaling={false}>{providerInfo.jobTitle}</Text>
-              <View style={styles.heroSpecBadge}>
-                <Text style={styles.heroSpecText} allowFontScaling={false}>{providerInfo.specialization}</Text>
-              </View>
-              {/* Social links */}
-              <View style={styles.socialRow}>
-                {providerInfo.xLink && (
-                  <TouchableOpacity onPress={() => Linking.openURL(providerInfo.xLink!)}
-                    accessibilityRole="link" accessibilityLabel="Twitter profile" style={styles.socialBtn}>
-                    <Ionicons name="logo-twitter" size={18} color={Colors.iconSecondary} />
-                  </TouchableOpacity>
-                )}
-                {providerInfo.linkedInLink && (
-                  <TouchableOpacity onPress={() => Linking.openURL(providerInfo.linkedInLink!)}
-                    accessibilityRole="link" accessibilityLabel="LinkedIn profile" style={styles.socialBtn}>
-                    <Ionicons name="logo-linkedin" size={18} color={Colors.iconSecondary} />
-                  </TouchableOpacity>
-                )}
-              </View>
-            </View>
 
-            {/* Pricing card */}
-            <View style={styles.pricingCard}>
-              <View style={styles.pricingItem}>
-                <Text style={styles.pricingLabel} allowFontScaling={false}>1-on-1 Session</Text>
-                <Text style={styles.pricingAmount} allowFontScaling={false}>
-                  {providerInfo.currency} {providerInfo.oneOnOnePrice}<Text style={styles.pricingUnit}>/hr</Text>
+                <TouchableOpacity
+                  style={styles.rescheduleBtn}
+                  onPress={() => setStep("datetime")}
+                  activeOpacity={0.85}
+                >
+                  <Text style={styles.rescheduleText} allowFontScaling={false}>
+                    RESCHEDULE
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              <TouchableOpacity
+                style={styles.cancelBtn}
+                onPress={handleCancelConfirmed}
+                activeOpacity={0.85}
+              >
+                <Text style={styles.cancelText} allowFontScaling={false}>
+                  CANCEL
+                </Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <View>
+              {/* Condition / Specialty Title */}
+              <View style={styles.conditionBlock}>
+                <Text style={styles.conditionTitle} allowFontScaling={false}>
+                  {conditionTitle}
+                </Text>
+                <Text style={styles.conditionSubtitle} allowFontScaling={false}>
+                  Find a trusted health care provider for your needs
                 </Text>
               </View>
-              {providerInfo.groupSessionPrice && (
-                <>
-                  <View style={styles.pricingDivider} />
-                  <View style={styles.pricingItem}>
-                    <Text style={styles.pricingLabel} allowFontScaling={false}>Group Session</Text>
-                    <Text style={styles.pricingAmount} allowFontScaling={false}>
-                      {providerInfo.currency} {providerInfo.groupSessionPrice}<Text style={styles.pricingUnit}>/hr</Text>
+
+              {/* Green Uppercase Specialty Label */}
+              <Text style={styles.specialtyBannerText} allowFontScaling={false}>
+                {specialization.toUpperCase()}
+              </Text>
+
+              {/* Signature Provider Card (with overlapping portrait photo) */}
+              <SignatureProviderCard
+                name={providerName}
+                experience={experienceLabel}
+                location={locationLabel}
+                rating={(providerSubscription as any).averageRating ?? 5}
+                modesLabel={modesLabel}
+                roleLabel={providerSubscription.jobTitle}
+                isCertified
+                avatarUrl={avatarUrl}
+                showBio={step === "profile"}
+                jobTitle={providerSubscription.jobTitle}
+                bio={providerSubscription.aboutUser}
+                specialties={(providerSubscription as any).specialtiesList}
+                languages={(providerSubscription as any).languages}
+              />
+
+              {/* ── STEP 1: PROVIDER PROFILE CTA ── */}
+              {step === "profile" && (
+                <GreenCtaButton
+                  label="Book an Appointment"
+                  onPress={() => setStep("mode")}
+                />
+              )}
+
+              {/* ── STEP 2: CONSULTATION MODE ── */}
+              {step === "mode" && (
+                <View style={styles.stepBody}>
+                  <TouchableOpacity
+                    style={[
+                      styles.modeCard,
+                      consultationMode === "ONLINE" && styles.modeCardActive,
+                    ]}
+                    onPress={() => setConsultationMode("ONLINE")}
+                    activeOpacity={0.85}
+                  >
+                    <View>
+                      <Text style={styles.modeTitle} allowFontScaling={false}>
+                        Online Consultation
+                      </Text>
+                      <Text style={styles.modeSub} allowFontScaling={false}>
+                        Talk to the doctor from anywhere
+                      </Text>
+                    </View>
+                    <View style={styles.radioOuter}>
+                      {consultationMode === "ONLINE" && (
+                        <View style={styles.radioInner} />
+                      )}
+                    </View>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[
+                      styles.modeCard,
+                      consultationMode === "IN_PERSON" && styles.modeCardActive,
+                    ]}
+                    onPress={() => setConsultationMode("IN_PERSON")}
+                    activeOpacity={0.85}
+                  >
+                    <View>
+                      <Text style={styles.modeTitle} allowFontScaling={false}>
+                        In-person Visit
+                      </Text>
+                      <Text style={styles.modeSub} allowFontScaling={false}>
+                        Visit to the Hospital
+                      </Text>
+                    </View>
+                    <View style={styles.radioOuter}>
+                      {consultationMode === "IN_PERSON" && (
+                        <View style={styles.radioInner} />
+                      )}
+                    </View>
+                  </TouchableOpacity>
+
+                  <View style={styles.priceBanner}>
+                    <Text style={styles.priceBannerText} allowFontScaling={false}>
+                      {formatMoney(feeAmount, currency)}
                     </Text>
                   </View>
-                </>
-              )}
-            </View>
 
-            {/* About */}
-            <View style={styles.section}>
-              <Text style={styles.sectionTitle} allowFontScaling={false}>About</Text>
-              <Text style={styles.sectionBody} allowFontScaling={false}>{providerInfo.aboutUser}</Text>
-            </View>
-
-            {/* What you'll learn */}
-            <View style={styles.section}>
-              <Text style={styles.sectionTitle} allowFontScaling={false}>What You'll Get</Text>
-              <Text style={styles.sectionBody} allowFontScaling={false}>{providerInfo.offerDescription}</Text>
-            </View>
-
-            {/* Availability schedule */}
-            <View style={styles.section}>
-              <Text style={styles.sectionTitle} allowFontScaling={false}>Weekly Availability</Text>
-              <View style={styles.scheduleGrid}>
-                {DAY_LABELS.map((dayKey, i) => (
-                  <ScheduleRow
-                    key={dayKey}
-                    day={DAY_SHORT[i]}
-                    schedule={(providerInfo.openHours as any)[dayKey]}
+                  <GreenCtaButton
+                    label="Continue"
+                    onPress={() => setStep("datetime")}
                   />
-                ))}
-              </View>
-            </View>
+                </View>
+              )}
 
-            {/* CTA */}
-            <View style={styles.ctaWrap}>
-              <PrimaryButton
-                label="Book a Session"
-                onPress={() => setViewMode("calendar")}
-                icon={<Ionicons name="calendar-outline" size={20} color="#FFFFFF" />}
-                accessibilityLabel="Book a session with this provider"
-              />
-            </View>
-          </MobileCard>
-        </ScrollView>
-      )}
-
-      {/* ── CALENDAR VIEW ────────────────────────────────────────── */}
-      {viewMode === "calendar" && (
-        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-          <MobileCard>
-            <View style={styles.calHeader}>
-              <Text style={styles.calTitle} allowFontScaling={false}>
-                Choose a date & time
-              </Text>
-              <Text style={styles.calSubtitle} allowFontScaling={false}>
-                Select an available slot to book with {providerInfo.name}
-              </Text>
-            </View>
-            <BookingCalendar
-              providerId={providerInfo.userId}
-              oneOnOnePrice={providerInfo.oneOnOnePrice}
-              currency={providerInfo.currency}
-              onSelect={(sel) => {
-                setSelection(sel);
-                setViewMode("confirmation");
-              }}
-            />
-          </MobileCard>
-        </ScrollView>
-      )}
-
-      {/* ── CONFIRMATION VIEW ─────────────────────────────────────── */}
-      {viewMode === "confirmation" && selection && (
-        <BookingConfirmation
-          provider={providerInfo}
-          selection={selection}
-          referralId={referralId}
-          onBack={() => setViewMode("calendar")}
-          onSuccess={(bId) => {
-            setSuccessBookingId(bId);
-            setViewMode("success");
-          }}
-        />
-      )}
-
-      {/* ── SUCCESS VIEW ──────────────────────────────────────────── */}
-      {viewMode === "success" && (
-        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-          <MobileCard>
-            <View style={styles.successWrap}>
-              <View style={styles.successIconCircle}>
-                <Ionicons name="checkmark-circle" size={64} color={Colors.statusSuccess} />
-              </View>
-              <Text style={styles.successTitle} allowFontScaling={false}>You're booked!</Text>
-              <Text style={styles.successSub} allowFontScaling={false}>
-                Your session with {providerInfo.name} has been confirmed and your wallet has been debited.
-              </Text>
-              <View style={styles.accessNote}>
-                <Ionicons name="videocam-outline" size={18} color={Colors.statusInfo} />
-                <Text style={styles.accessNoteText} allowFontScaling={false}>
-                  The "Join Session" button activates 15 minutes before your session starts.
-                </Text>
-              </View>
-              <PrimaryButton
-                label="View My Bookings"
-                onPress={() => router.replace("/(tabs)/booking" as any)}
-                icon={<Ionicons name="calendar-outline" size={18} color="#FFFFFF" />}
-                style={styles.viewBookingsBtn}
-                accessibilityLabel="Go to my bookings"
-              />
-              {successBookingId && (
-                <TouchableOpacity
-                  onPress={() => router.push(`/(tabs)/booking/${successBookingId}` as any)}
-                  style={styles.viewSessionLink}
-                  accessibilityRole="button"
-                >
-                  <Text style={styles.viewSessionLinkText} allowFontScaling={false}>
-                    View booking details
+              {/* ── STEP 3: DATE & TIME SELECTION ── */}
+              {step === "datetime" && (
+                <View style={styles.stepBody}>
+                  <Text style={styles.selectDateTitle} allowFontScaling={false}>
+                    Select Date & Time
                   </Text>
-                  <Ionicons name="chevron-forward" size={14} color={Colors.actionPrimary} />
-                </TouchableOpacity>
+
+                  <View style={styles.dateTimeRow}>
+                    {/* Left: Calendar Card */}
+                    <View style={styles.calendarCard}>
+                      <View style={styles.calendarHeader}>
+                        <TouchableOpacity onPress={handlePrevMonth} hitSlop={8}>
+                          <Ionicons name="chevron-back" size={14} color="#559EFD" />
+                        </TouchableOpacity>
+                        <Text style={styles.calendarHeaderText} allowFontScaling={false}>
+                          {monthLabel} {calYear}
+                        </Text>
+                        <TouchableOpacity onPress={handleNextMonth} hitSlop={8}>
+                          <Ionicons name="chevron-forward" size={14} color="#559EFD" />
+                        </TouchableOpacity>
+                      </View>
+                      <View style={styles.calendarHeaderDivider} />
+
+                      <View style={styles.calendarGrid}>
+                        {Array.from({ length: daysInMonth }, (_, i) => i + 1).map(
+                          (day) => {
+                            const isSelected = day === selectedDay;
+                            return (
+                              <TouchableOpacity
+                                key={day}
+                                style={[
+                                  styles.dayCell,
+                                  isSelected && styles.dayCellSelected,
+                                ]}
+                                onPress={() => setSelectedDay(day)}
+                                activeOpacity={0.75}
+                              >
+                                <Text
+                                  style={[
+                                    styles.dayText,
+                                    isSelected && styles.dayTextSelected,
+                                  ]}
+                                  allowFontScaling={false}
+                                >
+                                  {day}
+                                </Text>
+                              </TouchableOpacity>
+                            );
+                          }
+                        )}
+                      </View>
+                    </View>
+
+                    {/* Right: Morning / Noon / Evening Time Slots */}
+                    <View style={styles.timeCard}>
+                      {TIME_COLUMNS.map((col, colIdx) => (
+                        <View
+                          key={col.header}
+                          style={[
+                            styles.timeCol,
+                            colIdx > 0 && styles.timeColBorder,
+                          ]}
+                        >
+                          <Text style={styles.timeColHeader} allowFontScaling={false}>
+                            {col.header}
+                          </Text>
+                          {col.slots.map((slot) => {
+                            const isSelected = selectedTime === slot.value;
+                            return (
+                              <TouchableOpacity
+                                key={slot.value}
+                                style={[
+                                  styles.timeSlotBtn,
+                                  isSelected && styles.timeSlotBtnSelected,
+                                ]}
+                                onPress={() => setSelectedTime(slot.value)}
+                                activeOpacity={0.75}
+                              >
+                                <Text
+                                  style={[
+                                    styles.timeSlotText,
+                                    isSelected && styles.timeSlotTextSelected,
+                                  ]}
+                                  allowFontScaling={false}
+                                >
+                                  {slot.label}
+                                </Text>
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </View>
+                      ))}
+                    </View>
+                  </View>
+
+                  <GreenCtaButton
+                    label="Continue"
+                    onPress={() =>
+                      confirmedBookingId
+                        ? handleConfirmAndPay()
+                        : setStep("confirm")
+                    }
+                  />
+                </View>
+              )}
+
+              {/* ── STEP 4: CONFIRM & PAY ── */}
+              {step === "confirm" && (
+                <View style={styles.stepBody}>
+                  <View style={styles.summaryCard}>
+                    <SummaryRow
+                      icon="videocam"
+                      label="Consultation Type"
+                      value={consultationMode === "ONLINE" ? "Online" : "In-person"}
+                    />
+                    <View style={styles.summaryDivider} />
+                    <SummaryRow
+                      icon="calendar"
+                      label="Date"
+                      value={formatDateReadable(selectedDateStr)}
+                    />
+                    <View style={styles.summaryDivider} />
+                    <SummaryRow
+                      icon="time"
+                      label="Time"
+                      value={formatTimeReadable(selectedTime)}
+                    />
+                    <View style={styles.summaryDivider} />
+                    <SummaryRow
+                      icon="cash-outline"
+                      label="Consultation Fee"
+                      value={formatMoney(feeAmount, currency)}
+                    />
+                  </View>
+
+                  {/* Wallet Balance Banner */}
+                  <View style={styles.walletBanner}>
+                    <View>
+                      <Text style={styles.walletTitle} allowFontScaling={false}>
+                        Wallet Balance
+                      </Text>
+                      <Text style={styles.walletSub} allowFontScaling={false}>
+                        This provider charges in {currency}
+                      </Text>
+                    </View>
+                    <Text style={styles.walletAmount} allowFontScaling={false}>
+                      {formatMoney(walletBalance, currency)}
+                    </Text>
+                  </View>
+
+                  {errorMsg && (
+                    <View style={styles.errorBanner}>
+                      <Text style={styles.errorBannerText} allowFontScaling={false}>
+                        {errorMsg}
+                      </Text>
+                    </View>
+                  )}
+
+                  <Text style={styles.termsText} allowFontScaling={false}>
+                    By confirming, you agree to our{" "}
+                    <Text style={styles.termsItalic}>terms of service</Text> and{" "}
+                    <Text style={styles.termsItalic}>privacy conditions</Text>
+                  </Text>
+
+                  <GreenCtaButton
+                    label={isPaying ? "Processing..." : "Confirm to pay"}
+                    onPress={handleConfirmAndPay}
+                    disabled={isPaying}
+                  />
+                </View>
               )}
             </View>
-          </MobileCard>
+          )}
         </ScrollView>
-      )}
+      </View>
     </AppBackground>
   );
 }
 
-// ─── Styles ───────────────────────────────────────────────────────────────────
+function SummaryRow({
+  icon,
+  label,
+  value,
+}: {
+  icon: keyof typeof Ionicons.glyphMap;
+  label: string;
+  value: string;
+}) {
+  return (
+    <View style={styles.summaryRow}>
+      <View style={styles.summaryIconWrap}>
+        <Ionicons name={icon} size={22} color="#559EFD" />
+      </View>
+      <View style={styles.summaryTextCol}>
+        <Text style={styles.summaryLabel} allowFontScaling={false}>
+          {label}
+        </Text>
+        <Text style={styles.summaryValue} allowFontScaling={false}>
+          {value}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+function GreenCtaButton({
+  label,
+  onPress,
+  disabled,
+}: {
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <TouchableOpacity
+      style={[styles.ctaBtn, disabled && { opacity: 0.65 }]}
+      onPress={onPress}
+      disabled={disabled}
+      activeOpacity={0.85}
+    >
+      <LinearGradient
+        colors={["#00E600", "#07501C"]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 0, y: 1 }}
+        style={styles.ctaGradient}
+      >
+        <Text style={styles.ctaText} allowFontScaling={false}>
+          {label}
+        </Text>
+      </LinearGradient>
+    </TouchableOpacity>
+  );
+}
+
 const styles = StyleSheet.create({
-  scrollContent: { paddingBottom: spacing.scrollBottomPadding },
-  loadingWrap: { flex: 1, alignItems: "center", justifyContent: "center", gap: spacing.space3 },
-  notFoundText: { ...typeScale.headingMD, color: Colors.textMuted, marginTop: spacing.space3 },
+  container: { flex: 1, width: "100%" },
+  scroll: { flex: 1 },
+  scrollContent: { paddingHorizontal: 22, paddingTop: 4 },
+  center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24, gap: 12 },
+  errorText: { color: "#FFFFFF", fontSize: 15, textAlign: "center" },
+  retryBtn: { backgroundColor: "#559EFD", paddingHorizontal: 16, paddingVertical: 10, borderRadius: 10 },
+  retryBtnText: { color: "#0B2253", fontWeight: "700", fontSize: 13.5 },
 
-  // Hero
-  hero: { alignItems: "center", paddingTop: spacing.space6, paddingBottom: spacing.space4, paddingHorizontal: spacing.space4 },
-  heroAvatar: { width: 84, height: 84, borderRadius: 42, borderWidth: 3, borderColor: Colors.borderFilled, marginBottom: spacing.space3 },
-  heroAvatarFallback: { width: 84, height: 84, borderRadius: 42, backgroundColor: Colors.bgPrimaryMid, borderWidth: 3, borderColor: Colors.borderFilled, alignItems: "center", justifyContent: "center", marginBottom: spacing.space3 },
-  heroInitial: { ...typeScale.headingXL, color: Colors.actionPrimary, fontWeight: "700" },
-  heroName: { ...typeScale.headingLG, color: Colors.textPrimary, fontWeight: "700", textAlign: "center" },
-  heroTitle: { ...typeScale.bodyMD, color: Colors.textMuted, marginTop: 4, textAlign: "center" },
-  heroSpecBadge: { marginTop: spacing.space2, backgroundColor: Colors.bgPrimarySubtle, borderRadius: radius.radiusFull, paddingHorizontal: 12, paddingVertical: 4, borderWidth: 1, borderColor: Colors.borderFilled },
-  heroSpecText: { fontSize: 12, fontWeight: "600", color: Colors.actionPrimary },
-  socialRow: { flexDirection: "row", gap: spacing.space3, marginTop: spacing.space3 },
-  socialBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: Colors.bgElevated, borderWidth: 1, borderColor: Colors.borderSubtle, alignItems: "center", justifyContent: "center" },
+  topHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 4,
+  },
+  topHeaderLeft: { flexDirection: "row", alignItems: "center", gap: 10 },
+  backBtn: { width: 32, height: 36, alignItems: "flex-start", justifyContent: "center" },
+  bookADoctorText: { fontFamily: "Roboto_700Bold", fontSize: 18, fontWeight: "700", color: "#FFFFFF" },
+  thumbWrap: { width: 54, height: 60, borderRadius: 10, overflow: "hidden" },
+  thumbImage: { width: "100%", height: "100%" },
 
-  // Pricing card
-  pricingCard: { marginHorizontal: spacing.space4, marginBottom: spacing.space4, backgroundColor: Colors.bgPrimarySubtle, borderRadius: radius.radiusMD, borderWidth: 1, borderColor: Colors.borderFilled, padding: spacing.space4 },
-  pricingItem: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  pricingLabel: { ...typeScale.bodyMD, color: Colors.textMuted },
-  pricingAmount: { ...typeScale.headingMD, color: Colors.textPrimary, fontWeight: "700" },
-  pricingUnit: { ...typeScale.caption, color: Colors.textMuted, fontWeight: "400" },
-  pricingDivider: { height: 1, backgroundColor: Colors.borderFilled, marginVertical: spacing.space3 },
+  conditionBlock: { marginBottom: 14 },
+  conditionTitle: { fontFamily: "Roboto_700Bold", fontSize: 18, fontWeight: "700", color: "#FFFFFF" },
+  conditionSubtitle: { fontFamily: "Roboto_400Regular", fontSize: 12, color: "#B4C2D9", marginTop: 2 },
+  specialtyBannerText: {
+    fontFamily: "Roboto_700Bold",
+    fontSize: 22,
+    fontWeight: "700",
+    color: "#00E600",
+    letterSpacing: 0.4,
+  },
 
-  // Sections
-  section: { paddingHorizontal: spacing.space4, marginBottom: spacing.space5 },
-  sectionTitle: { ...typeScale.headingSM, color: Colors.textPrimary, fontWeight: "700", marginBottom: spacing.space2 },
-  sectionBody: { ...typeScale.bodyMD, color: Colors.textMuted, lineHeight: 22 },
+  stepBody: { marginTop: 16, gap: 12 },
 
-  // Schedule
-  scheduleGrid: { gap: 4 },
-  scheduleRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 6, paddingHorizontal: spacing.space3, backgroundColor: Colors.bgElevated, borderRadius: radius.radiusSM, marginBottom: 2 },
-  scheduleDay: { ...typeScale.labelSM, color: Colors.textSecondary, width: 36, fontWeight: "600" },
-  scheduleDayOff: { color: Colors.textDisabled },
-  scheduleHours: { ...typeScale.bodySM, color: Colors.textMuted },
-  scheduleOff: { ...typeScale.caption, color: Colors.textDisabled, fontStyle: "italic" },
+  // Mode cards
+  modeCard: {
+    backgroundColor: "#031240",
+    borderWidth: 1,
+    borderColor: "rgba(85, 158, 253, 0.75)",
+    borderRadius: 12,
+    paddingHorizontal: 18,
+    paddingVertical: 16,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  modeCardActive: {
+    borderColor: "#00E600",
+    backgroundColor: "#071E54",
+  },
+  modeTitle: { fontFamily: "Roboto_700Bold", fontSize: 15, fontWeight: "700", color: "#FFFFFF" },
+  modeSub: { fontFamily: "Roboto_400Regular", fontSize: 11, color: "#CBD5E1", marginTop: 3 },
+  radioOuter: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    borderWidth: 1.5,
+    borderColor: "#FFFFFF",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  radioInner: { width: 10, height: 10, borderRadius: 5, backgroundColor: "#00E600" },
+  priceBanner: {
+    backgroundColor: "#559EFD",
+    borderRadius: 12,
+    paddingVertical: 18,
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 24,
+  },
+  priceBannerText: { fontFamily: "Roboto_700Bold", fontSize: 22, fontWeight: "700", color: "#0B2253" },
 
-  // CTA
-  ctaWrap: { paddingHorizontal: spacing.space4, paddingTop: spacing.space2, paddingBottom: spacing.space5 },
+  // Date & Time
+  selectDateTitle: { fontFamily: "Roboto_700Bold", fontSize: 15, fontWeight: "700", color: "#FFFFFF" },
+  dateTimeRow: { flexDirection: "row", gap: 10 },
+  calendarCard: {
+    flex: 0.95,
+    backgroundColor: "#031240",
+    borderWidth: 1,
+    borderColor: "rgba(85, 158, 253, 0.75)",
+    borderRadius: 12,
+    padding: 10,
+  },
+  calendarHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingBottom: 6,
+  },
+  calendarHeaderText: { fontFamily: "Roboto_500Medium", fontSize: 11.5, color: "#559EFD", fontWeight: "600" },
+  calendarHeaderDivider: { height: 1, backgroundColor: "rgba(85, 158, 253, 0.25)", marginBottom: 8 },
+  calendarGrid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-start" },
+  dayCell: { width: "14.28%", aspectRatio: 1, alignItems: "center", justifyContent: "center", borderRadius: 6 },
+  dayCellSelected: { backgroundColor: "#559EFD" },
+  dayText: { fontFamily: "Roboto_400Regular", fontSize: 11, color: "#93C5FD" },
+  dayTextSelected: { color: "#0B2253", fontWeight: "700" },
 
-  // Calendar header
-  calHeader: { alignItems: "center", paddingTop: spacing.space5, paddingBottom: spacing.space4, paddingHorizontal: spacing.space4 },
-  calTitle: { ...typeScale.headingMD, color: Colors.textPrimary, fontWeight: "700", textAlign: "center" },
-  calSubtitle: { ...typeScale.bodyMD, color: Colors.textMuted, marginTop: 4, textAlign: "center" },
+  timeCard: {
+    flex: 1.15,
+    backgroundColor: "#031240",
+    borderWidth: 1,
+    borderColor: "rgba(85, 158, 253, 0.75)",
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 6,
+    flexDirection: "row",
+    alignSelf: "flex-start",
+  },
+  timeCol: { flex: 1, alignItems: "center", paddingHorizontal: 3 },
+  timeColBorder: { borderLeftWidth: 1, borderLeftColor: "rgba(85, 158, 253, 0.2)" },
+  timeColHeader: { fontFamily: "Roboto_700Bold", fontSize: 9.5, color: "#FFFFFF", marginBottom: 8 },
+  timeSlotBtn: { paddingVertical: 5, paddingHorizontal: 4, borderRadius: 6, marginBottom: 4, width: "100%", alignItems: "center" },
+  timeSlotBtnSelected: { backgroundColor: "#559EFD" },
+  timeSlotText: { fontFamily: "Roboto_500Medium", fontSize: 10.5, color: "#559EFD" },
+  timeSlotTextSelected: { color: "#0B2253", fontWeight: "700" },
 
-  // Success view
-  successWrap: { alignItems: "center", paddingVertical: spacing.space8, paddingHorizontal: spacing.space4, gap: spacing.space3 },
-  successIconCircle: { marginBottom: spacing.space2 },
-  successTitle: { ...typeScale.headingLG, color: Colors.textPrimary, fontWeight: "700", textAlign: "center" },
-  successSub: { ...typeScale.bodyMD, color: Colors.textMuted, textAlign: "center", lineHeight: 22 },
-  accessNote: { flexDirection: "row", gap: spacing.space3, backgroundColor: Colors.statusInfoBg, borderRadius: radius.radiusMD, borderWidth: 1, borderColor: Colors.borderSubtle, padding: spacing.space3, alignItems: "flex-start", width: "100%" },
-  accessNoteText: { ...typeScale.bodySM, color: Colors.statusInfo, flex: 1, lineHeight: 18 },
-  viewBookingsBtn: { width: "100%", marginTop: spacing.space2 },
-  viewSessionLink: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: spacing.space2 },
-  viewSessionLinkText: { ...typeScale.labelSM, color: Colors.actionPrimary },
+  // Summary & Confirm
+  summaryCard: {
+    backgroundColor: "#031240",
+    borderWidth: 1,
+    borderColor: "rgba(85, 158, 253, 0.75)",
+    borderRadius: 14,
+    paddingHorizontal: 16,
+    paddingVertical: 6,
+  },
+  summaryRow: { flexDirection: "row", alignItems: "center", paddingVertical: 11 },
+  summaryIconWrap: { width: 42, alignItems: "flex-start" },
+  summaryTextCol: { flex: 1, marginLeft: 24 },
+  summaryLabel: { fontFamily: "Roboto_400Regular", fontSize: 11, color: "#CBD5E1" },
+  summaryValue: { fontFamily: "Roboto_700Bold", fontSize: 13.5, fontWeight: "700", color: "#559EFD", marginTop: 2 },
+  summaryDivider: { height: 1, backgroundColor: "rgba(85, 158, 253, 0.25)" },
+
+  walletBanner: {
+    backgroundColor: "#559EFD",
+    borderRadius: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  walletTitle: { fontFamily: "Roboto_700Bold", fontSize: 14, fontWeight: "700", color: "#0B2253" },
+  walletSub: { fontFamily: "Roboto_400Regular", fontSize: 10, color: "#0B2253", marginTop: 2 },
+  walletAmount: { fontFamily: "Roboto_700Bold", fontSize: 15, fontWeight: "700", color: "#0B2253" },
+
+  errorBanner: {
+    backgroundColor: "rgba(214, 10, 29, 0.2)",
+    borderWidth: 1,
+    borderColor: "#D60A1D",
+    borderRadius: 10,
+    padding: 10,
+  },
+  errorBannerText: { color: "#FCA5A5", fontSize: 12 },
+
+  termsText: { fontFamily: "Roboto_400Regular", fontSize: 11, color: "#E2E8F0", marginTop: 4 },
+  termsItalic: { fontStyle: "italic", textDecorationLine: "underline" },
+
+  ctaBtn: { marginTop: 18, borderRadius: 10, overflow: "hidden" },
+  ctaGradient: { paddingVertical: 13, alignItems: "center", justifyContent: "center" },
+  ctaText: { fontFamily: "Roboto_700Bold", fontSize: 15.5, fontWeight: "700", color: "#FFFFFF" },
+
+  // Confirmed screen
+  confirmedHero: { alignItems: "center", marginVertical: 10 },
+  confirmedTitle: { fontFamily: "Roboto_700Bold", fontSize: 17, fontWeight: "700", color: "#00E600", marginTop: 6 },
+  confirmedSub: { fontFamily: "Roboto_400Regular", fontSize: 11, color: "#CBD5E1", marginTop: 2 },
+  confirmedActionsRow: { flexDirection: "row", gap: 12, marginTop: 18 },
+  confirmedRedBadge: {
+    flex: 1,
+    backgroundColor: "#D60A1D",
+    borderRadius: 10,
+    paddingVertical: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+  },
+  confirmedRedText: { fontFamily: "Roboto_700Bold", fontSize: 12.5, fontWeight: "700", color: "#FFFFFF" },
+  rescheduleBtn: {
+    flex: 1,
+    backgroundColor: "#00E600",
+    borderRadius: 10,
+    paddingVertical: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  rescheduleText: { fontFamily: "Roboto_700Bold", fontSize: 12.5, fontWeight: "700", color: "#0B2253" },
+  cancelBtn: {
+    backgroundColor: "#559EFD",
+    borderRadius: 10,
+    paddingVertical: 12,
+    paddingHorizontal: 40,
+    alignSelf: "center",
+    marginTop: 12,
+  },
+  cancelText: { fontFamily: "Roboto_700Bold", fontSize: 12.5, fontWeight: "700", color: "#0B2253" },
 });

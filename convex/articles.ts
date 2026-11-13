@@ -3,7 +3,7 @@ import { mutation, query } from "./_generated/server";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { api, internal } from "./_generated/api";
 import { Id } from "./_generated/dataModel";
-import { hasPermission } from "./moderationHelpers";
+import { hasPermission, notifyContentCreator } from "./moderationHelpers";
 
 // Create a new article
 export const createArticle = mutation({
@@ -22,6 +22,10 @@ export const createArticle = mutation({
     // Circle content fields
     circleId: v.optional(v.id("circles")),
     isCircleOnly: v.optional(v.boolean()),
+    // Category fields
+    categoryIds: v.optional(v.array(v.id("categories"))),
+    categories: v.optional(v.array(v.string())),
+    category: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
@@ -75,6 +79,25 @@ export const createArticle = mutation({
       throw new Error("Article content must be a string");
     }
 
+    // Duplicate submission guard: prevent identical article submissions within 30 seconds
+    const recentArticle = await ctx.db
+      .query("articles")
+      .withIndex("by_author", (q) => q.eq("authorId", userId))
+      .order("desc")
+      .first();
+
+    if (
+      recentArticle &&
+      recentArticle.title.trim().toLowerCase() === args.title.trim().toLowerCase() &&
+      Date.now() - recentArticle.createdAt < 30_000
+    ) {
+      console.log("Duplicate article creation prevented for user:", userId);
+      return {
+        articleId: recentArticle._id,
+        requiresApproval: recentArticle.approvalStatus === "PENDING",
+      };
+    }
+
     // Check if articles require approval
     const settings = await ctx.db.query("moderationSettings").first();
     let requiresApproval = settings?.articlesRequireApproval ?? true;
@@ -114,6 +137,9 @@ export const createArticle = mutation({
       coverImage: args.coverImage,
       readTimeMin,
       tags: args.tags,
+      categoryIds: args.categoryIds,
+      categories: args.categories,
+      category: args.category ?? (args.categories && args.categories.length > 0 ? args.categories[0] : undefined),
       status: requiresApproval ? "DRAFT" : "PUBLISHED",
       publishedAt: requiresApproval ? undefined : now,
       isSensitive: args.isSensitive,
@@ -142,9 +168,53 @@ export const createArticle = mutation({
         submittedBy: userId,
         createdAt: now,
       });
+
+      // Notify content creator that article was submitted and is under review
+      await notifyContentCreator(ctx, {
+        userId,
+        type: "CONTENT_SUBMITTED_FOR_REVIEW",
+        title: "Article Submitted for Review",
+        message: `Your article "${args.title}" has been submitted and is currently under review by our moderation team.`,
+        contentType: "article",
+        contentId: articleId as string,
+      });
+
+      // Notify active moderators about content waiting for review
+      try {
+        const adminAssignments = await ctx.db
+          .query("moderationAssignments")
+          .withIndex("by_user_active")
+          .filter((q) => q.eq(q.field("isActive"), true))
+          .collect();
+
+        for (const assignment of adminAssignments) {
+          if (assignment.userId !== userId) {
+            await notifyContentCreator(ctx, {
+              userId: assignment.userId,
+              type: "PENDING_APPROVAL_NOTIFICATION",
+              title: "New Article Awaiting Approval",
+              message: `A new article "${args.title}" was submitted for moderation review.`,
+              contentType: "article",
+              contentId: articleId as string,
+              actorUserId: userId,
+            });
+          }
+        }
+      } catch (e) {
+        console.error("Failed to notify moderators:", e);
+      }
       
       console.log("Article submitted for approval");
     } else {
+      // Notify content creator that article is live
+      await notifyContentCreator(ctx, {
+        userId,
+        type: "CONTENT_PUBLISHED",
+        title: "Article Published",
+        message: `Your article "${args.title}" is now published and live!`,
+        contentType: "article",
+        contentId: articleId as string,
+      });
       // Only notify followers if article is published immediately
       const followers = await ctx.db
         .query("follows")
@@ -249,7 +319,7 @@ export const createArticle = mutation({
       }
     }
 
-    return articleId;
+    return { articleId, requiresApproval };
   },
 });
 
@@ -482,13 +552,25 @@ export const listFeed = query({
           .filter((q) => q.eq(q.field("userId"), article.authorId))
           .first();
 
+        const coverImageUrl = article.coverImage
+          ? (article.coverImage.startsWith("http")
+              ? article.coverImage
+              : await ctx.storage.getUrl(article.coverImage).catch(() => null))
+          : null;
+        const avatarUrl = profile?.avatar
+          ? (profile.avatar.startsWith("http")
+              ? profile.avatar
+              : await ctx.storage.getUrl(profile.avatar).catch(() => null))
+          : null;
+
         return {
           ...article,
+          coverImageUrl,
           author: {
             id: author?._id,
             name: author?.name || profile?.name,
             username: profile?.username,
-            avatar: profile?.avatar,
+            avatar: avatarUrl,
           },
         };
       })
@@ -733,3 +815,55 @@ export const getMyPendingArticles = query({
     return articles;
   },
 });
+
+// Update article
+export const updateArticle = mutation({
+  args: {
+    articleId: v.id("articles"),
+    title: v.optional(v.string()),
+    subtitle: v.optional(v.string()),
+    contentHtml: v.optional(v.string()),
+    coverImage: v.optional(v.string()),
+    tags: v.optional(v.array(v.string())),
+    categoryIds: v.optional(v.array(v.id("categories"))),
+    categories: v.optional(v.array(v.string())),
+    category: v.optional(v.string()),
+    isSensitive: v.optional(v.boolean()),
+    isPublic: v.optional(v.boolean()),
+    isGated: v.optional(v.boolean()),
+    priceToken: v.optional(v.string()),
+    priceAmount: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) throw new Error("Not authenticated");
+
+    const article = await ctx.db.get(args.articleId);
+    if (!article) throw new Error("Article not found");
+    if (article.authorId !== userId) throw new Error("Not authorized");
+
+    const patchData: any = { updatedAt: Date.now() };
+    if (args.title !== undefined) patchData.title = args.title.trim();
+    if (args.subtitle !== undefined) patchData.subtitle = args.subtitle?.trim();
+    if (args.contentHtml !== undefined) patchData.contentHtml = args.contentHtml;
+    if (args.coverImage !== undefined) patchData.coverImage = args.coverImage;
+    if (args.tags !== undefined) patchData.tags = args.tags;
+    if (args.categoryIds !== undefined) patchData.categoryIds = args.categoryIds;
+    if (args.categories !== undefined) {
+      patchData.categories = args.categories;
+      if (!args.category && args.categories.length > 0) {
+        patchData.category = args.categories[0];
+      }
+    }
+    if (args.category !== undefined) patchData.category = args.category;
+    if (args.isSensitive !== undefined) patchData.isSensitive = args.isSensitive;
+    if (args.isPublic !== undefined) patchData.isPublic = args.isPublic;
+    if (args.isGated !== undefined) patchData.isGated = args.isGated;
+    if (args.priceToken !== undefined) patchData.priceToken = args.priceToken;
+    if (args.priceAmount !== undefined) patchData.priceAmount = args.priceAmount;
+
+    await ctx.db.patch(args.articleId, patchData);
+    return args.articleId;
+  },
+});
+

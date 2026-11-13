@@ -30,6 +30,7 @@ import { useTabBarHeight } from "@/utils/useDeviceClass";
 import { CURRENCIES, Currency, CURRENCY_SYMBOLS, CURRENCY_LABELS } from "@/utils/currency";
 import { useNavigationHistory } from "@/context/NavigationHistoryContext";
 import { useIsApprovedProvider } from "@/hooks/useIsApprovedProvider";
+import { CategoryMultiSelect } from "@/components/CategoryMultiSelect";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 // ─── Wizard constants ─────────────────────────────────────────────────────────
@@ -276,6 +277,8 @@ function WriteArticleContent() {
 
   // ── Tags ──────────────────────────────────────────────────────────────────
   const [tagsRaw, setTagsRaw] = useState("");
+  const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
+  const [selectedCategoryIds, setSelectedCategoryIds] = useState<Id<"categories">[]>([]);
 
   // ── Settings ──────────────────────────────────────────────────────────────
   const [isPublic,          setIsPublic]          = useState(true);
@@ -297,7 +300,7 @@ function WriteArticleContent() {
   const { isApprovedProvider } = useIsApprovedProvider();
 
   // Query circles where user is CREATOR/ADMIN (for circle picker)
-  const myAdminCircles = useQuery(api.circles.getMyCircles);
+  const myAdminCircles = useQuery(api.circles.getMyCircles, {});
   const adminCircles = (myAdminCircles as any[] ?? []).filter(
     (c: any) => (c.membership?.role === "CREATOR" || c.membership?.role === "ADMIN")
       && !c.isConsultationCircle && !c.isReferralCircle
@@ -309,7 +312,19 @@ function WriteArticleContent() {
 
   // ── Misc ──────────────────────────────────────────────────────────────────
   const [submitting,       setSubmitting]       = useState(false);
+  const isSubmittingRef = useRef(false);
+  const [submissionSuccess, setSubmissionSuccess] = useState<{ isReview: boolean; title: string } | null>(null);
   const [linkModalVisible, setLinkModalVisible] = useState(false);
+
+  // Auto-navigate away after successful submission
+  React.useEffect(() => {
+    if (submissionSuccess) {
+      const timer = setTimeout(() => {
+        router.replace("/(tabs)/for-you");
+      }, 3000);
+      return () => clearTimeout(timer);
+    }
+  }, [submissionSuccess, router]);
 
   const createArticle    = useMutation(api.articles.createArticle);
   const generateUploadUrl = useMutation(api.files.generateUploadUrl);
@@ -386,31 +401,36 @@ function WriteArticleContent() {
   }, []);
 
   const handleSubmit = useCallback(async () => {
+    if (isSubmittingRef.current || submitting || submissionSuccess !== null) return;
     if (!title.trim()) { Alert.alert("Missing Title", "Please add a title."); return; }
     if (!contentHtml.trim()) { Alert.alert("Missing Content", "Please write some content."); return; }
     if (!coverUri) { Alert.alert("Cover required", "Please upload a cover image."); return; }
+    
+    isSubmittingRef.current = true;
     setSubmitting(true);
     try {
       let coverImage: string | undefined;
       const sid = await uploadImageBlob(coverUri, coverMime, () => generateUploadUrl({}));
       if (sid) coverImage = sid;
-      await createArticle({
+      const result = await createArticle({
         title: title.trim(), contentHtml, tags, isSensitive, isPublic, isGated: isPremium,
+        categoryIds: selectedCategoryIds.length > 0 ? selectedCategoryIds : undefined,
+        categories: selectedCategories.length > 0 ? selectedCategories : undefined,
         priceToken: isPremium ? priceCurrency : undefined,
         priceAmount: isPremium && priceAmount ? parseFloat(priceAmount) : undefined,
         coverImage,
         circleId: visibilityMode === "circle-only" && selectedCircleId ? selectedCircleId as Id<"circles"> : (isFromAnnouncement && paramCircleId ? paramCircleId as Id<"circles"> : undefined),
         isCircleOnly: visibilityMode === "circle-only" ? true : undefined,
       });
-      Alert.alert("Submitted!", "Your article has been submitted for review.", [
-        { text: "OK", onPress: () => history.goBack(router, "/(tabs)/learn") },
-      ]);
+
+      const requiresApproval = (result as any)?.requiresApproval ?? true;
+      setSubmissionSuccess({ isReview: requiresApproval, title: title.trim() });
     } catch (err: any) {
-      Alert.alert("Error", err?.message ?? "Failed to submit article.");
-    } finally {
+      isSubmittingRef.current = false;
       setSubmitting(false);
+      Alert.alert("Error", err?.message ?? "Failed to submit article.");
     }
-  }, [title, contentHtml, tags, isSensitive, isPublic, isPremium, priceAmount, coverUri, coverMime, createArticle, generateUploadUrl, router]);
+  }, [title, contentHtml, tags, selectedCategories, selectedCategoryIds, isSensitive, isPublic, isPremium, priceAmount, coverUri, coverMime, createArticle, generateUploadUrl, visibilityMode, selectedCircleId, isFromAnnouncement, paramCircleId, submitting, submissionSuccess]);
 
   // ── Wizard navigation ─────────────────────────────────────────────────────
   function handleNext() {
@@ -556,6 +576,18 @@ function WriteArticleContent() {
                       ))}
                     </View>
                   )}
+                </View>
+
+                {/* Categories (Multi-select) */}
+                <View>
+                  <CategoryMultiSelect
+                    selectedCategories={selectedCategories}
+                    selectedCategoryIds={selectedCategoryIds}
+                    onCategoriesChange={(cats, ids) => {
+                      setSelectedCategories(cats);
+                      if (ids) setSelectedCategoryIds(ids);
+                    }}
+                  />
                 </View>
 
                 {/* Visibility */}
@@ -713,7 +745,7 @@ function WriteArticleContent() {
                   <Ionicons name="chevron-forward" size={18} color="#fff" />
                 </TouchableOpacity>
               ) : (
-                <TouchableOpacity style={[styles.nextBtn, submitting && styles.nextBtnDisabled]} onPress={handleSubmit} disabled={submitting} activeOpacity={0.85} accessibilityRole="button" accessibilityLabel="Submit for Review">
+                <TouchableOpacity style={[styles.nextBtn, (submitting || submissionSuccess !== null) && styles.nextBtnDisabled]} onPress={handleSubmit} disabled={submitting || submissionSuccess !== null} activeOpacity={0.85} accessibilityRole="button" accessibilityLabel="Submit for Review">
                   {submitting ? (
                     <><ActivityIndicator color="#fff" size="small" /><Text style={styles.nextBtnText} allowFontScaling={false}>Submitting…</Text></>
                   ) : (
@@ -763,6 +795,41 @@ function WriteArticleContent() {
                     </View>
                   }
                 />
+              </View>
+            </View>
+          </Modal>
+
+          {/* ── Submission Confirmation Modal ── */}
+          <Modal
+            visible={submissionSuccess !== null}
+            transparent
+            animationType="fade"
+            onRequestClose={() => router.replace("/(tabs)/for-you")}
+          >
+            <View style={sModalStyles.overlay}>
+              <View style={sModalStyles.card}>
+                <View style={[sModalStyles.iconCircle, { backgroundColor: submissionSuccess?.isReview ? "rgba(234, 179, 8, 0.15)" : "rgba(34, 197, 94, 0.15)" }]}>
+                  <Ionicons
+                    name={submissionSuccess?.isReview ? "time" : "checkmark-circle"}
+                    size={48}
+                    color={submissionSuccess?.isReview ? "#eab308" : "#22c55e"}
+                  />
+                </View>
+                <Text style={sModalStyles.title}>
+                  {submissionSuccess?.isReview ? "Submitted for Review" : "Article Published!"}
+                </Text>
+                <Text style={sModalStyles.message}>
+                  {submissionSuccess?.isReview
+                    ? "Your article has been submitted and is currently under review by our moderation team. You will receive an in-app notification once it is approved."
+                    : "Your article is now live and visible to the Ambrosia community."}
+                </Text>
+                <TouchableOpacity
+                  style={sModalStyles.button}
+                  onPress={() => router.replace("/(tabs)/for-you")}
+                  activeOpacity={0.85}
+                >
+                  <Text style={sModalStyles.buttonText}>Return to Feed</Text>
+                </TouchableOpacity>
               </View>
             </View>
           </Modal>
@@ -907,4 +974,59 @@ const styles = StyleSheet.create({
   },
   nextBtnDisabled: { opacity: 0.7 },
   nextBtnText: { fontSize: 15, fontWeight: "700", color: "#fff" },
+});
+
+const sModalStyles = StyleSheet.create({
+  overlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.75)",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 24,
+  },
+  card: {
+    width: "100%",
+    maxWidth: 380,
+    backgroundColor: Colors.bgElevated,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: Colors.redBorder,
+    padding: 24,
+    alignItems: "center",
+  },
+  iconCircle: {
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 16,
+  },
+  title: {
+    fontSize: 20,
+    fontWeight: "700",
+    color: Colors.textPrimary,
+    textAlign: "center",
+    marginBottom: 10,
+  },
+  message: {
+    fontSize: 14,
+    color: Colors.textMuted,
+    textAlign: "center",
+    lineHeight: 22,
+    marginBottom: 24,
+  },
+  button: {
+    backgroundColor: Colors.primary,
+    borderRadius: 10,
+    paddingVertical: 14,
+    paddingHorizontal: 28,
+    width: "100%",
+    alignItems: "center",
+  },
+  buttonText: {
+    color: "#fff",
+    fontSize: 15,
+    fontWeight: "700",
+  },
 });

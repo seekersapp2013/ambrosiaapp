@@ -213,7 +213,7 @@ export function NotificationBanner({
           accessibilityRole="button"
           accessibilityLabel="View all notifications"
         >
-          <Text style={styles.viewAllText}>View all</Text>
+          <Text style={styles.viewAllText}>View all →</Text>
         </TouchableOpacity>
       </ScrollView>
     </View>
@@ -223,7 +223,7 @@ export function NotificationBanner({
 // ─── Styles ───────────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: Colors.bgSurface,
+    backgroundColor: 'rgba(1,27,69,0.92)',
     borderBottomWidth: 1,
     borderBottomColor: Colors.borderSubtle,
     paddingVertical: spacing.space2,
@@ -243,7 +243,7 @@ const styles = StyleSheet.create({
     borderColor: Colors.borderSubtle,
     paddingHorizontal: spacing.space3,
     paddingVertical: spacing.space2,
-    maxWidth: 220,
+    maxWidth: 240,
     gap: spacing.space2,
   },
   itemIcon: {
@@ -251,14 +251,14 @@ const styles = StyleSheet.create({
   },
   itemTitle: {
     ...typeScale.bodySM,
-    color: Colors.textSecondary,
+    color: Colors.textPrimary,
     flex: 1,
   },
   dismissBtn: {
     width: 18,
     height: 18,
     borderRadius: 9,
-    backgroundColor: Colors.bgBase,
+    backgroundColor: 'rgba(255,255,255,0.08)',
     alignItems: "center",
     justifyContent: "center",
     flexShrink: 0,
@@ -266,9 +266,14 @@ const styles = StyleSheet.create({
   viewAllBtn: {
     paddingHorizontal: spacing.space3,
     paddingVertical: spacing.space2,
+    backgroundColor: 'rgba(214,10,29,0.15)',
+    borderRadius: radius.radiusSM,
+    borderWidth: 1,
+    borderColor: 'rgba(214,10,29,0.3)',
   },
   viewAllText: {
     ...typeScale.labelSM,
     color: Colors.actionPrimary,
+    fontWeight: '700',
   },
 });

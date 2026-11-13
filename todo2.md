@@ -1,0 +1,2 @@
+It is not pxiel perfect. Ensure that the size of the logo, bg align with what it is in the images. Ensure that you put different device screens into perspective. 2. The For You still looks like the old screen. Ensure it aligns and looks exactly like the current screen. But you should still include notification cards that usually show at the top of for you. 3. For the inputs, its currently white after input which makes the typed text unreadable. Ensure to fix this, for all inputs
+

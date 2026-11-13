@@ -27,6 +27,12 @@ export async function createSubscriberHelper(
     yearObtained?: number;
     geographicRecognition?: string;
     kycExtras?: any;
+    categoryIds?: any[];
+    categories?: string[];
+    consultationModes?: string[];
+    practiceLocation?: string;
+    languages?: string[];
+    specialtiesList?: string[];
   }
 ) {
   const existingSubscriber = await ctx.db
@@ -75,7 +81,13 @@ export async function createSubscriberHelper(
     isActive: !requiresApproval,
     approvalStatus: requiresApproval ? "PENDING" : "NOT_REQUIRED",
     approvalRequestedAt: requiresApproval ? now : undefined,
+    categoryIds: args.categoryIds,
+    categories: args.categories,
     kycExtras: args.kycExtras,
+    consultationModes: args.consultationModes,
+    practiceLocation: args.practiceLocation?.trim(),
+    languages: args.languages,
+    specialtiesList: args.specialtiesList,
     createdAt: now
   });
 
@@ -98,7 +110,7 @@ export async function createSubscriberHelper(
     createdAt: now
   });
 
-  // ── Auto-enroll into Provider Tier System ──────────────────────────────────
+  // Ã¢â€â‚¬Ã¢â€â‚¬ Auto-enroll into Provider Tier System Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
   const existingTierData = await ctx.db
     .query("providerTierData")
     .withIndex("by_userId", (q: any) => q.eq("userId", userId))
@@ -141,7 +153,7 @@ export async function createSubscriberHelper(
     });
   }
 
-  // ── Record initial Qualification if provided ──────────────────────────────
+  // Ã¢â€â‚¬Ã¢â€â‚¬ Record initial Qualification if provided Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
   if (args.highestQualification) {
     const qualName = args.qualificationTitle || args.highestQualification.replace(/_/g, ' ').toUpperCase();
     const existingQual = await ctx.db
@@ -163,7 +175,7 @@ export async function createSubscriberHelper(
     }
   }
 
-  // ── Schedule immediate deterministic PRS calculation & AI evaluation ──────
+  // Ã¢â€â‚¬Ã¢â€â‚¬ Schedule immediate deterministic PRS calculation & AI evaluation Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
   await ctx.scheduler.runAfter(0, (internal as any).tierCalculation.internalRecalculateProviderPRS, {
     userId,
     reason: "Provider enrollment from KYC onboarding",
@@ -199,6 +211,12 @@ export const createSubscriber = mutation({
     yearObtained: v.optional(v.number()),
     geographicRecognition: v.optional(v.string()),
     kycExtras: v.optional(v.any()),
+    categoryIds: v.optional(v.array(v.id("categories"))),
+    categories: v.optional(v.array(v.string())),
+    consultationModes: v.optional(v.array(v.string())),
+    practiceLocation: v.optional(v.string()),
+    languages: v.optional(v.array(v.string())),
+    specialtiesList: v.optional(v.array(v.string())),
   },
   handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
@@ -232,6 +250,12 @@ export const updateSubscriber = mutation({
     yearObtained: v.optional(v.number()),
     geographicRecognition: v.optional(v.string()),
     kycExtras: v.optional(v.any()),
+    categoryIds: v.optional(v.array(v.id("categories"))),
+    categories: v.optional(v.array(v.string())),
+    consultationModes: v.optional(v.array(v.string())),
+    practiceLocation: v.optional(v.string()),
+    languages: v.optional(v.array(v.string())),
+    specialtiesList: v.optional(v.array(v.string())),
   },
   handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
@@ -280,11 +304,17 @@ export const updateSubscriber = mutation({
       linkedInLink: args.linkedInLink?.trim() || undefined,
       offerDescription: args.offerDescription.trim(),
       openHours: args.openHours,
+      categoryIds: args.categoryIds !== undefined ? args.categoryIds : subscriber.categoryIds,
+      categories: args.categories !== undefined ? args.categories : subscriber.categories,
+      consultationModes: args.consultationModes !== undefined ? args.consultationModes : subscriber.consultationModes,
+      practiceLocation: args.practiceLocation !== undefined ? args.practiceLocation.trim() : subscriber.practiceLocation,
+      languages: args.languages !== undefined ? args.languages : subscriber.languages,
+      specialtiesList: args.specialtiesList !== undefined ? args.specialtiesList : subscriber.specialtiesList,
       kycExtras: args.kycExtras,
       updatedAt: now,
     });
 
-    // ── Sync to Provider Tier Data ──────────────────────────────────────────
+    // Ã¢â€â‚¬Ã¢â€â‚¬ Sync to Provider Tier Data Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
     const tierData = await ctx.db
       .query("providerTierData")
       .withIndex("by_userId", (q) => q.eq("userId", userId))
@@ -321,7 +351,7 @@ export const updateSubscriber = mutation({
       });
     }
 
-    // ── Update or insert qualification if provided ──────────────────────────
+    // Ã¢â€â‚¬Ã¢â€â‚¬ Update or insert qualification if provided Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
     if (args.highestQualification) {
       const qualName = args.qualificationTitle || args.highestQualification.replace(/_/g, ' ').toUpperCase();
       const existingQual = await ctx.db
@@ -350,7 +380,7 @@ export const updateSubscriber = mutation({
       }
     }
 
-    // ── Trigger PRS recalculation & AI evaluation ───────────────────────────
+    // Ã¢â€â‚¬Ã¢â€â‚¬ Trigger PRS recalculation & AI evaluation Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
     await ctx.scheduler.runAfter(0, (internal as any).tierCalculation.internalRecalculateProviderPRS, {
       userId,
       reason: "Provider KYC information updated",
@@ -545,12 +575,40 @@ export const getSubscribersWithProfiles = query({
           .withIndex("by_userId", (q) => q.eq("userId", subscriber.userId))
           .first();
 
+        const reviews = await ctx.db
+          .query("providerReviews")
+          .withIndex("by_providerId", (q) => q.eq("providerId", subscriber.userId))
+          .filter((q) => q.neq(q.field("isFlaggedFraudulent"), true))
+          .collect();
+
+        const averageRating = reviews.length > 0
+          ? Number((reviews.reduce((acc, r) => acc + r.overallRating, 0) / reviews.length).toFixed(1))
+          : (subscriber.averageRating ?? null);
+
+        const tierData = await ctx.db
+          .query("providerTierData")
+          .withIndex("by_userId", (q) => q.eq("userId", subscriber.userId))
+          .first();
+
+        const avatarUrl = profile?.avatar
+          ? (profile.avatar.startsWith("http") ? profile.avatar : await ctx.storage.getUrl(profile.avatar))
+          : null;
+
+
         return {
-          subscriber,
+          subscriber: {
+            ...subscriber,
+            practiceLocation: subscriber.practiceLocation ?? null,
+            consultationModes: subscriber.consultationModes ?? ["ONLINE"],
+            specialtiesList: subscriber.specialtiesList ?? (subscriber.specialization ? [subscriber.specialization] : []),
+            averageRating,
+            reviewsCount: reviews.length,
+            yearsOfExperience: tierData?.yearsOfExperience ?? null,
+          },
           profile: profile ? {
             name: profile.name,
             username: profile.username,
-            avatar: profile.avatar
+            avatar: avatarUrl ?? profile.avatar,
           } : null
         };
       })
@@ -563,14 +621,60 @@ export const getSubscribersWithProfiles = query({
 // Get a specific subscriber by user ID
 export const getSubscriberByUserId = query({
   args: {
-    userId: v.id("users")
+    userId: v.id("users"),
   },
   handler: async (ctx, args) => {
-    return await ctx.db
+    const subscriber = await ctx.db
       .query("bookingSubscribers")
       .withIndex("by_user", (q) => q.eq("userId", args.userId))
       .first();
-  }
+
+    if (!subscriber) return null;
+
+    // Aggregate average rating from providerReviews
+    const reviews = await ctx.db
+      .query("providerReviews")
+      .withIndex("by_providerId", (q) => q.eq("providerId", args.userId))
+      .filter((q) => q.neq(q.field("isFlaggedFraudulent"), true))
+      .collect();
+
+    const computedAverage =
+      reviews.length > 0
+        ? Number(
+            (
+              reviews.reduce((acc, r) => acc + r.overallRating, 0) /
+              reviews.length
+            ).toFixed(1)
+          )
+        : (subscriber.averageRating ?? null);
+
+    // Surface provider badges (e.g. Ambrosia Certified badge)
+    const providerBadges = await ctx.db
+      .query("providerBadges")
+      .withIndex("by_userId", (q) => q.eq("userId", args.userId))
+      .collect();
+
+    const badges = await Promise.all(
+      providerBadges.map(async (pb) => {
+        const badgeDef = await ctx.db.get(pb.badgeId);
+        return {
+          id: pb._id,
+          badgeId: pb.badgeId,
+          name: badgeDef?.name ?? "Ambrosia Certified",
+          displayName: badgeDef?.displayName ?? "Certified",
+          isCertified: badgeDef?.name?.toLowerCase().includes("certified") ?? true,
+        };
+      })
+    );
+
+    return {
+      ...subscriber,
+      averageRating: computedAverage,
+      reviewsCount: reviews.length,
+      badges,
+      isCertified: badges.length > 0,
+    };
+  },
 });
 
 // Toggle subscriber active status
@@ -711,6 +815,10 @@ export const getProvidersWithPagination = query({
     minPrice: v.optional(v.number()),
     maxPrice: v.optional(v.number()),
     searchTerm: v.optional(v.string()),
+    conditionCategory: v.optional(v.string()), // Screen 2 sub-category e.g. "Heart Check-up | Chest Pain"
+    conditionCategories: v.optional(v.array(v.string())), // Multi-select sub-categories
+    consultationMode: v.optional(v.string()), // "ONLINE" | "IN_PERSON"
+    practiceLocation: v.optional(v.string()),
     offset: v.optional(v.number()),
     limit: v.optional(v.number())
   },
@@ -753,14 +861,47 @@ export const getProvidersWithPagination = query({
       );
     }
 
+    if (args.practiceLocation) {
+      const locLower = args.practiceLocation.toLowerCase();
+      filteredSubscribers = filteredSubscribers.filter(sub =>
+        sub.practiceLocation?.toLowerCase().includes(locLower)
+      );
+    }
+
+    if (args.consultationMode) {
+      filteredSubscribers = filteredSubscribers.filter(sub =>
+        sub.consultationModes?.includes(args.consultationMode!)
+      );
+    }
+
+    if (args.conditionCategories && args.conditionCategories.length > 0) {
+      const condsLower = args.conditionCategories.map((c) => c.toLowerCase().trim());
+      filteredSubscribers = filteredSubscribers.filter((sub) =>
+        condsLower.some(
+          (condLower) =>
+            sub.specialtiesList?.some((s) => s.toLowerCase().includes(condLower)) ||
+            sub.specialization.toLowerCase().includes(condLower) ||
+            sub.offerDescription.toLowerCase().includes(condLower)
+        )
+      );
+    } else if (args.conditionCategory) {
+      const condLower = args.conditionCategory.toLowerCase();
+      filteredSubscribers = filteredSubscribers.filter(sub =>
+        sub.specialtiesList?.some(s => s.toLowerCase().includes(condLower)) ||
+        sub.specialization.toLowerCase().includes(condLower)
+      );
+    }
+
     if (args.searchTerm) {
       const searchLower = args.searchTerm.toLowerCase();
-      // First pass: filter by subscriber fields
+      // First pass: filter by subscriber fields including practiceLocation and specialtiesList
       const subscriberFieldMatches = filteredSubscribers.filter(sub =>
         sub.jobTitle.toLowerCase().includes(searchLower) ||
         sub.specialization.toLowerCase().includes(searchLower) ||
         sub.aboutUser.toLowerCase().includes(searchLower) ||
-        sub.offerDescription.toLowerCase().includes(searchLower)
+        sub.offerDescription.toLowerCase().includes(searchLower) ||
+        (sub.practiceLocation?.toLowerCase().includes(searchLower) ?? false) ||
+        (sub.specialtiesList?.some(s => s.toLowerCase().includes(searchLower)) ?? false)
       );
 
       // If no subscriber-field matches, do a second pass including profile name/username
@@ -783,6 +924,8 @@ export const getProvidersWithPagination = query({
             sub.specialization.toLowerCase().includes(searchLower) ||
             sub.aboutUser.toLowerCase().includes(searchLower) ||
             sub.offerDescription.toLowerCase().includes(searchLower) ||
+            (sub.practiceLocation?.toLowerCase().includes(searchLower) ?? false) ||
+            (sub.specialtiesList?.some(s => s.toLowerCase().includes(searchLower)) ?? false) ||
             (profile?.name?.toLowerCase().includes(searchLower) ?? false) ||
             (profile?.username?.toLowerCase().includes(searchLower) ?? false)
           )
@@ -796,7 +939,7 @@ export const getProvidersWithPagination = query({
     // Apply pagination
     const paginatedSubscribers = filteredSubscribers.slice(offset, offset + limit);
 
-    // Get profile information for each subscriber
+    // Get profile and badges information for each subscriber
     const subscribersWithProfiles = await Promise.all(
       paginatedSubscribers.map(async (subscriber) => {
         const profile = await ctx.db
@@ -804,13 +947,47 @@ export const getProvidersWithPagination = query({
           .withIndex("by_userId", (q) => q.eq("userId", subscriber.userId))
           .first();
 
+        // Calculate average rating if not stored
+        let averageRating = subscriber.averageRating ?? null;
+        if (averageRating === null) {
+          const reviews = await ctx.db
+            .query("providerReviews")
+            .withIndex("by_providerId", (q) => q.eq("providerId", subscriber.userId))
+            .filter((q) => q.neq(q.field("isFlaggedFraudulent"), true))
+            .collect();
+          if (reviews.length > 0) {
+            averageRating = Number(
+              (reviews.reduce((acc, r) => acc + r.overallRating, 0) / reviews.length).toFixed(1)
+            );
+          }
+        }
+
+        const providerBadges = await ctx.db
+          .query("providerBadges")
+          .withIndex("by_userId", (q) => q.eq("userId", subscriber.userId))
+          .collect();
+
+        let avatarUrl: string | null = profile?.avatar ?? null;
+        if (avatarUrl && !avatarUrl.startsWith("http")) {
+          try {
+            avatarUrl = await ctx.storage.getUrl(avatarUrl);
+          } catch {
+            avatarUrl = null;
+          }
+        }
+
         return {
-          subscriber,
+          subscriber: {
+            ...subscriber,
+            averageRating,
+          },
           profile: profile ? {
             name: profile.name,
             username: profile.username,
-            avatar: profile.avatar
-          } : null
+            avatar: profile.avatar,
+            avatarUrl,
+          } : null,
+          isCertified: providerBadges.length > 0,
         };
       })
     );

@@ -40,9 +40,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
 import { navigateToNotificationTarget } from "@/utils/notificationNavigation";
+import { ImageBackground } from "react-native";
 import { AppBackground } from "@/components/AppBackground";
 import { TopNav } from "@/components/TopNav";
-import { MobileCard } from "@/components/MobileCard";
 import { NotificationBanner } from "./notification/NotificationBanner";
 import { ContentCard } from "@/components/stream/ContentCard";
 import { AdSlotNative } from "@/components/stream/AdSlotNative";
@@ -95,6 +95,14 @@ export default function ForYouScreen() {
   const [aiUnavailable, setAiUnavailable] = useState(false);
   const hasTriggeredGeneration = useRef(false);
 
+  // ── Dev AI Inspector state (__DEV__ only) ─────────────────────────────────
+  const [debugVisible, setDebugVisible] = useState(false);
+  const [debugTab, setDebugTab] = useState<"status" | "items">("status");
+  const [lastGenResult, setLastGenResult] = useState<any>(null);
+  const [lastGenError, setLastGenError] = useState<string | null>(null);
+  const [isClearingCache, setIsClearingCache] = useState(false);
+  const clearFeedCache = useMutation(api.aiRecommendations.clearFeedRecommendationCache);
+
   // ── Search State ──────────────────────────────────────────────────────────
   const [searchQuery, setSearchQuery] = useState("");
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState("");
@@ -125,6 +133,7 @@ export default function ForYouScreen() {
   // Triggered when the feed isn't personalised yet. Runs once per session —
   // the result is cached in Convex for 6 hours and the reactive query
   // (aiFeedResult) updates automatically when the cache lands.
+  // In dev (__DEV__): uses VITE_NOVA_API_KEY. In prod (!__DEV__): uses NOVA_API_KEY.
   useEffect(() => {
     if (
       !aiIsPersonalised &&
@@ -135,18 +144,21 @@ export default function ForYouScreen() {
       hasTriggeredGeneration.current = true;
       setIsGeneratingAI(true);
       setAiUnavailable(false);
-      generateRecommendations({ userId: currentUser._id as any })
+      setLastGenResult(null);
+      setLastGenError(null);
+      generateRecommendations({ userId: currentUser._id as any, isDev: __DEV__ })
         .then((result) => {
-          // API is considered unavailable when it explicitly failed to reach Nova
-          // (no key, bad response). success / no_content / no_profile are data
-          // issues, not API unavailability.
-          const apiFailureReasons = ["no_nova_key", "empty_ranker_response"];
-          if (result && result.success === false && apiFailureReasons.includes(result.reason ?? "")) {
+          setLastGenResult(result);
+          // Flag AI unavailable if ranking explicitly failed (no key, invalid key, rate limit, error)
+          const dataOnlyReasons = ["no_profile", "no_content"];
+          if (result && result.success === false && !dataOnlyReasons.includes(result.reason ?? "")) {
             setAiUnavailable(true);
+          } else if (result && result.success === true) {
+            setAiUnavailable(false);
           }
         })
         .catch((err) => {
-          // Action threw — network-level failure, treat as unavailable
+          setLastGenError(String(err));
           setAiUnavailable(true);
           console.warn("[AI feed] generation failed:", err);
         })
@@ -191,12 +203,196 @@ export default function ForYouScreen() {
 
   return (
     <AppBackground>
-      <MobileCard containerStyle={styles.cardContainer} style={styles.card}>
+      <View style={styles.patternBg}>
+      <View style={styles.cardContainer}>
 
         {/* ── Sticky header chrome ──────────────────────────────────── */}
-        <View style={[styles.headerInner, { borderBottomColor: C.borderSubtle }]}>
-          {/* Shared top nav — title auto-detected from route */}
-          <TopNav />
+        <View style={styles.headerInner}>
+          {/* Shared top nav — feed variant: logo + Welcome {name} + green FOR YOU */}
+          <TopNav
+            variant="feed"
+            feedLabel="FOR YOU"
+          />
+
+          {/* ── Dev AI Inspector Panel (__DEV__ only) ───────────── */}
+          {__DEV__ && debugVisible && (
+            <RNView style={styles.debugPanel}>
+              <RNView style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                <Text style={styles.debugTitle}>🤖 AI Feed Inspector</Text>
+                <TouchableOpacity onPress={() => setDebugVisible(false)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                  <Ionicons name="close" size={16} color="rgba(255,255,255,0.6)" />
+                </TouchableOpacity>
+              </RNView>
+
+              {/* Tab Switcher */}
+              <RNView style={styles.debugTabRow}>
+                <TouchableOpacity
+                  style={[styles.debugTabBtn, debugTab === "status" && styles.debugTabBtnActive]}
+                  onPress={() => setDebugTab("status")}
+                >
+                  <Text style={[styles.debugTabLabel, debugTab === "status" && styles.debugTabLabelActive]}>
+                    Status & Engine
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.debugTabBtn, debugTab === "items" && styles.debugTabBtnActive]}
+                  onPress={() => setDebugTab("items")}
+                >
+                  <Text style={[styles.debugTabLabel, debugTab === "items" && styles.debugTabLabelActive]}>
+                    Ranked Items ({aiFeed?.length ?? 0})
+                  </Text>
+                </TouchableOpacity>
+              </RNView>
+
+              {/* Tab 1: Status */}
+              {debugTab === "status" && (
+                <RNView>
+                  <Text style={styles.debugLine}>User ID: <Text style={styles.debugVal}>{currentUser?._id ?? "not loaded"}</Text></Text>
+                  <Text style={styles.debugLine}>
+                    Target Env Key: <Text style={styles.debugVal}>{__DEV__ ? "VITE_NOVA_API_KEY (Dev)" : "NOVA_API_KEY (Prod)"}</Text>
+                  </Text>
+                  <Text style={styles.debugLine}>
+                    Active Key Source: <Text style={styles.debugVal}>{lastGenResult?.keySource ?? (aiIsPersonalised ? "from cache" : "not run yet")}</Text>
+                  </Text>
+                  <Text style={styles.debugLine}>AI Personalised: <Text style={styles.debugVal}>{String(aiIsPersonalised)}</Text></Text>
+                  <Text style={styles.debugLine}>
+                    Feed Source: <Text style={styles.debugVal}>{(aiFeedResult as any)?.source ?? (Array.isArray(aiFeedResult) ? "array/fallback" : "none")}</Text>
+                  </Text>
+                  <Text style={styles.debugLine}>Generating Now: <Text style={styles.debugVal}>{String(isGeneratingAI)}</Text></Text>
+                  <Text style={styles.debugLine}>AI Unavailable Screen: <Text style={[styles.debugVal, { color: aiUnavailable ? "#f87171" : "#86efac" }]}>{String(aiUnavailable)}</Text></Text>
+
+                  {lastGenResult && (
+                    <RNView style={styles.debugResultBox}>
+                      <Text style={[styles.debugLine, { color: lastGenResult.success ? "#86efac" : "#f87171", fontWeight: "700" }]}>
+                        {lastGenResult.success ? "✓ Last Rank: SUCCESS" : `✗ Last Rank: FAILED (${lastGenResult.reason ?? "unknown"})`}
+                      </Text>
+                      {lastGenResult.count != null && (
+                        <Text style={styles.debugLine}>Ranked: {lastGenResult.count} items ({lastGenResult.discoveryCount ?? 0} discovery)</Text>
+                      )}
+                      {lastGenResult.error && (
+                        <Text style={[styles.debugLine, { color: "#f87171" }]}>Error: {lastGenResult.error}</Text>
+                      )}
+                      {lastGenResult.statusCode && (
+                        <Text style={styles.debugLine}>HTTP Status: {lastGenResult.statusCode}</Text>
+                      )}
+                    </RNView>
+                  )}
+
+                  {lastGenError && (
+                    <RNView style={[styles.debugResultBox, { borderColor: "#f87171" }]}>
+                      <Text style={[styles.debugLine, { color: "#f87171" }]}>Error: {lastGenError}</Text>
+                    </RNView>
+                  )}
+
+                  {/* Action Buttons */}
+                  <RNView style={{ flexDirection: "row", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
+                    <TouchableOpacity
+                      style={styles.debugButton}
+                      disabled={isGeneratingAI}
+                      onPress={() => {
+                        if (!currentUser?._id) return;
+                        hasTriggeredGeneration.current = false;
+                        setIsGeneratingAI(true);
+                        setLastGenResult(null);
+                        setLastGenError(null);
+                        generateRecommendations({ userId: currentUser._id as any, isDev: __DEV__ })
+                          .then((r) => {
+                            setLastGenResult(r);
+                            const dataOnlyReasons = ["no_profile", "no_content"];
+                            if (r && r.success === false && !dataOnlyReasons.includes(r.reason ?? "")) {
+                              setAiUnavailable(true);
+                            } else if (r && r.success === true) {
+                              setAiUnavailable(false);
+                            }
+                          })
+                          .catch((e) => {
+                            setLastGenError(String(e));
+                            setAiUnavailable(true);
+                          })
+                          .finally(() => setIsGeneratingAI(false));
+                      }}
+                    >
+                      <Text style={styles.debugButtonText}>
+                        {isGeneratingAI ? "⏳ Ranking…" : "⚡ Force Re-rank"}
+                      </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={[styles.debugButton, styles.debugButtonDanger]}
+                      disabled={isClearingCache || isGeneratingAI}
+                      onPress={() => {
+                        if (!currentUser?._id) return;
+                        setIsClearingCache(true);
+                        clearFeedCache()
+                          .then(() => {
+                            hasTriggeredGeneration.current = false;
+                            setIsGeneratingAI(true);
+                            setLastGenResult(null);
+                            setLastGenError(null);
+                            return generateRecommendations({ userId: currentUser._id as any, isDev: __DEV__ });
+                          })
+                          .then((r) => {
+                            setLastGenResult(r);
+                            const dataOnlyReasons = ["no_profile", "no_content"];
+                            if (r && r.success === false && !dataOnlyReasons.includes(r.reason ?? "")) {
+                              setAiUnavailable(true);
+                            } else if (r && r.success === true) {
+                              setAiUnavailable(false);
+                            }
+                          })
+                          .catch((e) => {
+                            setLastGenError(String(e));
+                            setAiUnavailable(true);
+                          })
+                          .finally(() => {
+                            setIsClearingCache(false);
+                            setIsGeneratingAI(false);
+                          });
+                      }}
+                    >
+                      <Text style={styles.debugButtonText}>
+                        {isClearingCache ? "⏳ Clearing…" : "🗑 Clear Cache + Re-rank"}
+                      </Text>
+                    </TouchableOpacity>
+                  </RNView>
+                </RNView>
+              )}
+
+              {/* Tab 2: Ranked Items */}
+              {debugTab === "items" && (
+                <RNView style={{ maxHeight: 260 }}>
+                  <Text style={[styles.debugLine, { marginBottom: 6 }]}>
+                    Order rendered by AI (Position #1 to #{aiFeed?.length ?? 0}):
+                  </Text>
+                  <FlatList
+                    data={aiFeed ?? []}
+                    keyExtractor={(item) => item._id}
+                    showsVerticalScrollIndicator={true}
+                    style={{ maxHeight: 220 }}
+                    renderItem={({ item, index }) => (
+                      <RNView style={styles.debugItemRow}>
+                        <Text style={styles.debugItemIndex}>#{index + 1}</Text>
+                        <RNView style={{ flex: 1 }}>
+                          <Text style={styles.debugItemTitle} numberOfLines={1}>
+                            [{item.contentType ?? "article"}] {item.title || item.caption || "(no title)"}
+                          </Text>
+                          <Text style={styles.debugItemMeta}>id: {item._id}</Text>
+                          <Text style={styles.debugItemMeta}>
+                            author: {item.author?.username || item.author?.name || item.authorId || "—"}
+                          </Text>
+                          {item.courseInfo && (
+                            <Text style={[styles.debugItemMeta, { color: "#86efac" }]}>
+                              course: {item.courseInfo.courseTitle}
+                            </Text>
+                          )}
+                        </RNView>
+                      </RNView>
+                    )}
+                  />
+                </RNView>
+              )}
+            </RNView>
+          )}
 
           {/* Notification banner */}
           {visibleNotifications.length > 0 && (
@@ -280,8 +476,8 @@ export default function ForYouScreen() {
               { paddingBottom: feedPaddingBottom },
             ]}
           />
-        ) : aiUnavailable && !aiIsPersonalised ? (
-          /* ── AI unavailable (no cached personalised feed) ──────────── */
+        ) : aiUnavailable ? (
+          /* ── AI unavailable screen ─────────────────────────────────── */
           <RNView style={[styles.aiUnavailableContainer, { backgroundColor: C.bgBase }]}>
             <Ionicons name="cloud-offline-outline" size={48} color={C.textMuted} style={{ marginBottom: 16 }} />
             <Text style={[styles.aiUnavailableTitle, { color: C.textPrimary }]}>Feed is currently not available</Text>
@@ -293,14 +489,22 @@ export default function ForYouScreen() {
                 hasTriggeredGeneration.current = false;
                 setAiUnavailable(false);
                 setIsGeneratingAI(true);
-                generateRecommendations({ userId: currentUser._id as any })
+                setLastGenResult(null);
+                setLastGenError(null);
+                generateRecommendations({ userId: currentUser._id as any, isDev: __DEV__ })
                   .then((r) => {
-                    const apiFailureReasons = ["no_nova_key", "empty_ranker_response"];
-                    if (r && r.success === false && apiFailureReasons.includes(r.reason ?? "")) {
+                    setLastGenResult(r);
+                    const dataOnlyReasons = ["no_profile", "no_content"];
+                    if (r && r.success === false && !dataOnlyReasons.includes(r.reason ?? "")) {
                       setAiUnavailable(true);
+                    } else if (r && r.success === true) {
+                      setAiUnavailable(false);
                     }
                   })
-                  .catch(() => setAiUnavailable(true))
+                  .catch((e) => {
+                    setLastGenError(String(e));
+                    setAiUnavailable(true);
+                  })
                   .finally(() => setIsGeneratingAI(false));
               }}
               activeOpacity={0.8}
@@ -392,7 +596,32 @@ export default function ForYouScreen() {
           </RNView>
         )}
 
-      </MobileCard>
+        {/* ── Dev AI Debugger Floating Trigger (__DEV__ only) ── */}
+        {__DEV__ && (
+          <TouchableOpacity
+            style={[
+              styles.floatingDevBtn,
+              { bottom: fabBottom },
+              debugVisible && styles.floatingDevBtnActive,
+            ]}
+            onPress={() => setDebugVisible((v) => !v)}
+            activeOpacity={0.85}
+            accessibilityRole="button"
+            accessibilityLabel="Toggle AI Debugger"
+          >
+            <Ionicons
+              name={debugVisible ? "close-circle" : "bug"}
+              size={16}
+              color={debugVisible ? "#fff" : "#facc15"}
+            />
+            <Text style={[styles.floatingDevBtnText, debugVisible && styles.floatingDevBtnTextActive]}>
+              {debugVisible ? "Close AI Debug" : "AI Debug"}
+            </Text>
+          </TouchableOpacity>
+        )}
+
+      </View>
+      </View>
 
       {/* ── Inline paywall for gated articles ────────────────────────── */}
       <ContentPaywallSheet
@@ -422,19 +651,24 @@ export default function ForYouScreen() {
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
-  // Outer card fills full height, centered
+  // Full-screen health-icon pattern background behind the feed
+  patternBg: {
+    flex: 1,
+    width: "100%",
+  },
+  // Outer card fills full height, no vertical padding so the background
+  // extends seamlessly behind the header
   cardContainer: {
     flex: 1,
-    paddingVertical: 16,
+    paddingVertical: 0,
   },
   card: {
     flex: 1,
   },
 
-  // Header divider line
+  // Header area — transparent so the pattern background shows through
   headerInner: {
-    borderBottomWidth: 1,
-    borderBottomColor: "rgba(198, 34, 41, 0.3)",
+    borderBottomWidth: 0,
   },
 
   // Feed
@@ -442,8 +676,8 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   feedContent: {
-    paddingHorizontal: 12,
-    paddingTop: 12,
+    paddingHorizontal: 14,
+    paddingTop: 8,
   },
 
   // FAB cluster — stacked vertically, right-aligned, above tab bar, inside card
@@ -500,6 +734,144 @@ const styles = StyleSheet.create({
   aiRetryButtonText: {
     fontSize: 13,
     fontWeight: "700",
+    color: "#fff",
+  },
+
+  // Dev AI Inspector styles (__DEV__ only)
+  debugTrigger: {
+    padding: 6,
+    borderRadius: 16,
+    backgroundColor: "rgba(255,255,255,0.08)",
+  },
+  debugPanel: {
+    backgroundColor: "rgba(10,10,20,0.96)",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "rgba(250,204,21,0.35)",
+    marginHorizontal: 12,
+    marginTop: 6,
+    marginBottom: 8,
+    padding: 10,
+    maxHeight: 380,
+  },
+  debugTitle: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#facc15",
+  },
+  debugTabRow: {
+    flexDirection: "row",
+    gap: 6,
+    marginBottom: 8,
+  },
+  debugTabBtn: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 4,
+    backgroundColor: "rgba(255,255,255,0.07)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.1)",
+  },
+  debugTabBtnActive: {
+    backgroundColor: Colors.blue,
+    borderColor: Colors.blue,
+  },
+  debugTabLabel: {
+    fontSize: 10,
+    fontWeight: "600",
+    color: "rgba(255,255,255,0.5)",
+  },
+  debugTabLabelActive: {
+    color: "#fff",
+  },
+  debugLine: {
+    fontSize: 11,
+    color: "rgba(255,255,255,0.65)",
+    marginBottom: 2,
+  },
+  debugVal: {
+    color: "#86efac",
+    fontWeight: "600",
+  },
+  debugResultBox: {
+    marginTop: 6,
+    marginBottom: 4,
+    padding: 6,
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.15)",
+    backgroundColor: "rgba(255,255,255,0.03)",
+  },
+  debugButton: {
+    backgroundColor: Colors.blue,
+    borderRadius: 6,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    alignSelf: "flex-start",
+  },
+  debugButtonDanger: {
+    backgroundColor: "#7f1d1d",
+  },
+  debugButtonText: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: "#fff",
+  },
+  debugItemRow: {
+    flexDirection: "row",
+    gap: 8,
+    paddingVertical: 5,
+    borderBottomWidth: 1,
+    borderBottomColor: "rgba(255,255,255,0.06)",
+  },
+  debugItemIndex: {
+    fontSize: 10,
+    fontWeight: "700",
+    color: "#facc15",
+    width: 22,
+    paddingTop: 1,
+  },
+  debugItemTitle: {
+    fontSize: 11,
+    fontWeight: "600",
+    color: "#fff",
+    marginBottom: 1,
+  },
+  debugItemMeta: {
+    fontSize: 9,
+    color: "rgba(255,255,255,0.45)",
+  },
+
+  // Floating Dev AI Debugger button (__DEV__ only)
+  floatingDevBtn: {
+    position: "absolute",
+    left: 16,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "rgba(15, 23, 42, 0.95)",
+    borderWidth: 1.5,
+    borderColor: "#facc15",
+    borderRadius: 20,
+    paddingVertical: 7,
+    paddingHorizontal: 12,
+    zIndex: 999,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.35,
+    shadowRadius: 4,
+    elevation: 6,
+  },
+  floatingDevBtnActive: {
+    backgroundColor: "#7f1d1d",
+    borderColor: "#f87171",
+  },
+  floatingDevBtnText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#facc15",
+  },
+  floatingDevBtnTextActive: {
     color: "#fff",
   },
 });

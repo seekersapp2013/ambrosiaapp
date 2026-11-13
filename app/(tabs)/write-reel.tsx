@@ -21,6 +21,7 @@ import {
   Image,
   Platform,
   KeyboardAvoidingView,
+  Modal,
 } from "react-native";
 import { useRouter, Redirect, useLocalSearchParams } from "expo-router";
 import { useMutation, useQuery } from "convex/react";
@@ -43,6 +44,7 @@ import { useTabBarHeight } from "@/utils/useDeviceClass";
 import { CURRENCIES, Currency, CURRENCY_SYMBOLS } from "@/utils/currency";
 import { useNavigationHistory } from "@/context/NavigationHistoryContext";
 import { useIsApprovedProvider } from "@/hooks/useIsApprovedProvider";
+import { CategoryMultiSelect } from "@/components/CategoryMultiSelect";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -71,6 +73,8 @@ function WriteReelContent() {
   // ── Form state ────────────────────────────────────────────────────────────
   const [caption,       setCaption]       = useState("");
   const [tags,          setTags]          = useState("");
+  const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
+  const [selectedCategoryIds, setSelectedCategoryIds] = useState<Id<"categories">[]>([]);
   const [isGated,       setIsGated]       = useState(false);
   const [priceAmount,   setPriceAmount]   = useState("1");
   const [priceCurrency, setPriceCurrency] = useState<Currency>("USD");
@@ -80,7 +84,19 @@ function WriteReelContent() {
   const [coverUri,      setCoverUri]      = useState<string | null>(null);
   const [coverMime,     setCoverMime]     = useState("image/jpeg");
   const [submitting,    setSubmitting]    = useState(false);
+  const isSubmittingRef = useRef(false);
+  const [submissionSuccess, setSubmissionSuccess] = useState<{ isReview: boolean } | null>(null);
   const [currencyOpen,  setCurrencyOpen]  = useState(false);
+
+  // Auto-navigate away after successful submission
+  React.useEffect(() => {
+    if (submissionSuccess) {
+      const timer = setTimeout(() => {
+        router.replace("/(tabs)/for-you");
+      }, 3000);
+      return () => clearTimeout(timer);
+    }
+  }, [submissionSuccess, router]);
 
   // ── Circle-only content ───────────────────────────────────────────────────
   type ReelVisMode = "public" | "course-only" | "circle-only";
@@ -90,7 +106,7 @@ function WriteReelContent() {
   const { isApprovedProvider } = useIsApprovedProvider();
 
   // Get circles where user is admin (for picker)
-  const myAdminCircles = useQuery(api.circles.getMyCircles);
+  const myAdminCircles = useQuery(api.circles.getMyCircles, {});
   const adminCircles = (myAdminCircles as any[] ?? []).filter(
     (c: any) => (c.membership?.role === "CREATOR" || c.membership?.role === "ADMIN")
       && !c.isConsultationCircle && !c.isReferralCircle
@@ -182,12 +198,15 @@ function WriteReelContent() {
 
   // ── Submit ────────────────────────────────────────────────────────────────
   const handleSubmit = useCallback(async () => {
+    if (isSubmittingRef.current || submitting || submissionSuccess !== null) return;
     if (!videoUri) { Alert.alert("No video", "Please select a video first."); return; }
     if (!coverUri) { Alert.alert("Cover required", "Please upload a cover image."); return; }
     const parsedPrice = parseFloat(priceAmount);
     if (isGated && (isNaN(parsedPrice) || parsedPrice <= 0)) {
       Alert.alert("Invalid price", "Please enter a valid price."); return;
     }
+
+    isSubmittingRef.current = true;
     setSubmitting(true);
     try {
       const uploadUrl  = await generateUploadUrl();
@@ -205,25 +224,27 @@ function WriteReelContent() {
       const { storageId: posterStorageId } = await coverUploadRes.json();
 
       const tagsArray = tags.split(",").map((t) => t.trim()).filter(Boolean);
-      await createReel({
+      const result = await createReel({
         video: storageId, poster: posterStorageId,
         caption: caption.trim() || undefined,
         tags: tagsArray, isGated,
+        categoryIds: selectedCategoryIds.length > 0 ? selectedCategoryIds : undefined,
+        categories: selectedCategories.length > 0 ? selectedCategories : undefined,
         priceToken: isGated ? priceCurrency : undefined,
         priceAmount: isGated ? parsedPrice : undefined,
         isSensitive, isPublic,
         circleId: reelVisMode === "circle-only" && selectedCircleId ? selectedCircleId as Id<"circles"> : undefined,
         isCircleOnly: reelVisMode === "circle-only" ? true : undefined,
       });
-      Alert.alert("Published!", "Your reel has been submitted and will appear once approved.", [
-        { text: "OK", onPress: () => router.replace("/(tabs)/pulse") },
-      ]);
+
+      const requiresApproval = (result as any)?.requiresApproval ?? true;
+      setSubmissionSuccess({ isReview: requiresApproval });
     } catch (e: any) {
-      Alert.alert("Error", e.message ?? "Failed to publish reel.");
-    } finally {
+      isSubmittingRef.current = false;
       setSubmitting(false);
+      Alert.alert("Error", e.message ?? "Failed to publish reel.");
     }
-  }, [videoUri, coverUri, coverMime, caption, tags, isGated, priceAmount, priceCurrency, isSensitive, isPublic, generateUploadUrl, createReel, router]);
+  }, [videoUri, coverUri, coverMime, caption, tags, selectedCategories, selectedCategoryIds, isGated, priceAmount, priceCurrency, isSensitive, isPublic, generateUploadUrl, createReel, reelVisMode, selectedCircleId, submitting, submissionSuccess]);
 
   // ── Navigation ────────────────────────────────────────────────────────────
   function handleNext() {
@@ -376,6 +397,18 @@ function WriteReelContent() {
                   <Text style={styles.fieldHint} allowFontScaling={false}>Comma-separated</Text>
                 </View>
 
+                {/* Categories (Multi-select) */}
+                <View style={styles.field}>
+                  <CategoryMultiSelect
+                    selectedCategories={selectedCategories}
+                    selectedCategoryIds={selectedCategoryIds}
+                    onCategoriesChange={(cats, ids) => {
+                      setSelectedCategories(cats);
+                      if (ids) setSelectedCategoryIds(ids);
+                    }}
+                  />
+                </View>
+
                 {/* Visibility */}
                 <View style={styles.field}>
                   <Text style={styles.fieldLabel} allowFontScaling={false}>Visibility</Text>
@@ -522,7 +555,7 @@ function WriteReelContent() {
                   <Ionicons name="chevron-forward" size={18} color="#fff" />
                 </TouchableOpacity>
               ) : (
-                <TouchableOpacity style={[styles.nextBtn, submitting && styles.nextBtnDisabled]} onPress={handleSubmit} disabled={submitting} activeOpacity={0.85} accessibilityRole="button" accessibilityLabel="Publish">
+                <TouchableOpacity style={[styles.nextBtn, (submitting || submissionSuccess !== null) && styles.nextBtnDisabled]} onPress={handleSubmit} disabled={submitting || submissionSuccess !== null} activeOpacity={0.85} accessibilityRole="button" accessibilityLabel="Publish">
                   {submitting ? (
                     <><ActivityIndicator size="small" color="#fff" /><Text style={styles.nextBtnText} allowFontScaling={false}>Publishing…</Text></>
                   ) : (
@@ -532,6 +565,41 @@ function WriteReelContent() {
               )}
             </View>
           </ScrollView>
+
+          {/* ── Submission Confirmation Modal ── */}
+          <Modal
+            visible={submissionSuccess !== null}
+            transparent
+            animationType="fade"
+            onRequestClose={() => router.replace("/(tabs)/for-you")}
+          >
+            <View style={sModalStyles.overlay}>
+              <View style={sModalStyles.card}>
+                <View style={[sModalStyles.iconCircle, { backgroundColor: submissionSuccess?.isReview ? "rgba(234, 179, 8, 0.15)" : "rgba(34, 197, 94, 0.15)" }]}>
+                  <Ionicons
+                    name={submissionSuccess?.isReview ? "time" : "checkmark-circle"}
+                    size={48}
+                    color={submissionSuccess?.isReview ? "#eab308" : "#22c55e"}
+                  />
+                </View>
+                <Text style={sModalStyles.title}>
+                  {submissionSuccess?.isReview ? "Submitted for Review" : "Pulse Published!"}
+                </Text>
+                <Text style={sModalStyles.message}>
+                  {submissionSuccess?.isReview
+                    ? "Your pulse has been submitted and is currently under review by our moderation team. You will receive an in-app notification once it is approved."
+                    : "Your pulse is now live and visible to the Ambrosia community."}
+                </Text>
+                <TouchableOpacity
+                  style={sModalStyles.button}
+                  onPress={() => router.replace("/(tabs)/for-you")}
+                  activeOpacity={0.85}
+                >
+                  <Text style={sModalStyles.buttonText}>Return to Feed</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </Modal>
         </KeyboardAvoidingView>
       </MobileCard>
     </AppBackground>
@@ -702,4 +770,59 @@ const styles = StyleSheet.create({
   },
   nextBtnDisabled: { opacity: 0.7 },
   nextBtnText: { fontSize: 15, fontWeight: "700", color: "#fff" },
+});
+
+const sModalStyles = StyleSheet.create({
+  overlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.75)",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 24,
+  },
+  card: {
+    width: "100%",
+    maxWidth: 380,
+    backgroundColor: Colors.bgElevated,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: Colors.borderDefault,
+    padding: 24,
+    alignItems: "center",
+  },
+  iconCircle: {
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 16,
+  },
+  title: {
+    fontSize: 20,
+    fontWeight: "700",
+    color: Colors.textPrimary,
+    textAlign: "center",
+    marginBottom: 10,
+  },
+  message: {
+    fontSize: 14,
+    color: Colors.textMuted,
+    textAlign: "center",
+    lineHeight: 22,
+    marginBottom: 24,
+  },
+  button: {
+    backgroundColor: Colors.actionPrimary,
+    borderRadius: 10,
+    paddingVertical: 14,
+    paddingHorizontal: 28,
+    width: "100%",
+    alignItems: "center",
+  },
+  buttonText: {
+    color: "#fff",
+    fontSize: 15,
+    fontWeight: "700",
+  },
 });

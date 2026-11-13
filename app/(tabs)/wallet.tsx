@@ -15,7 +15,6 @@ import { AppLoader } from "@/components/AppLoader";
 import { PrimaryButton } from "@/components/ui/Button";
 import { TransactionCard, EmptyStateCard } from "@/components/ui/Card";
 import { useRouter } from "expo-router";
-import { MobileCard } from "@/components/MobileCard";
 import { useNavigationHistory } from "@/context/NavigationHistoryContext";
 import {
   CURRENCIES, Currency, CURRENCY_SYMBOLS, CURRENCY_LABELS, formatAmount,
@@ -88,7 +87,6 @@ export default function WalletScreen() {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        <MobileCard style={styles.cardOverride}>
         {/* Top nav */}
         <TopNav />
 
@@ -239,7 +237,6 @@ export default function WalletScreen() {
             })
           )}
         </View>
-        </MobileCard>
       </ScrollView>
     </AppBackground>
   );

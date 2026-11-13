@@ -3,6 +3,7 @@ import {
   View,
   Text,
   Image,
+  ImageBackground,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -10,10 +11,12 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors } from '@/tokens/colors';
-import { typeScale, fontFamily } from '@/tokens/typography';
+import { fontFamily } from '@/tokens/typography';
 import { spacing } from '@/tokens/spacing';
 
+const LOGIN_BG = require('@/assets/images/loginbg1.png');
+const RED_LOGO = require('@/assets/images/logo.png');
+const LOGO_ASPECT = 0.62;
 const USER_CARD = require('@/assets/images/user.png');
 const PROVIDER_CARD = require('@/assets/images/provider.png');
 
@@ -26,6 +29,8 @@ export function SignUpRoleSelector({ onSelectRole, onBackToSignIn }: SignUpRoleS
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
 
+  // Logo responsive width matching KYC forms
+  const logoWidth = Math.min(Math.max(width * 0.42, 140), 180);
   // Card width = screen width minus horizontal padding (clamped for large screens).
   const cardWidth = Math.min(width - spacing.space4 * 2, 468);
   // The source card art is a wide banner — keep its aspect ratio responsive.
@@ -33,64 +38,78 @@ export function SignUpRoleSelector({ onSelectRole, onBackToSignIn }: SignUpRoleS
 
   return (
     <View style={styles.root}>
-      <ScrollView
-        style={styles.flex}
-        contentContainerStyle={[
-          styles.scrollContent,
-          { paddingTop: insets.top + spacing.space6, paddingBottom: insets.bottom + spacing.space10 },
-        ]}
-        showsVerticalScrollIndicator={false}
-      >
-        <Text style={styles.title} allowFontScaling={false}>
-          Choose an account type
-        </Text>
-        <Text style={styles.subtitle} allowFontScaling={false}>
-          Select how you would like to use Ambrosia. You can always update your account status later.
-        </Text>
-
-        {/* User card */}
-        <Pressable
-          onPress={() => onSelectRole('user')}
-          accessibilityRole="button"
-          accessibilityLabel="Sign up as a user"
-          style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
+      <ImageBackground source={LOGIN_BG} style={styles.root} resizeMode="cover">
+        <ScrollView
+          style={styles.flex}
+          contentContainerStyle={[
+            styles.scrollContent,
+            { paddingTop: insets.top + spacing.space2, paddingBottom: insets.bottom + spacing.space10 },
+          ]}
+          showsVerticalScrollIndicator={false}
         >
-          <Image
-            source={USER_CARD}
-            style={{ width: cardWidth, aspectRatio: cardAspectRatio }}
-            resizeMode="contain"
-          />
-        </Pressable>
+          {/* Doctors hero area with red logo on lower-left */}
+          <View style={styles.heroArea}>
+            <Image
+              source={RED_LOGO}
+              style={{ width: logoWidth, height: logoWidth * LOGO_ASPECT }}
+              resizeMode="contain"
+              accessibilityLabel="Ambrosia"
+            />
+          </View>
 
-        {/* Provider card */}
-        <Pressable
-          onPress={() => onSelectRole('provider')}
-          accessibilityRole="button"
-          accessibilityLabel="Sign up as a provider"
-          style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
-        >
-          <Image
-            source={PROVIDER_CARD}
-            style={{ width: cardWidth, aspectRatio: cardAspectRatio }}
-            resizeMode="contain"
-          />
-        </Pressable>
-
-        {onBackToSignIn && (
-          <Pressable
-            style={styles.backBtn}
-            onPress={onBackToSignIn}
-            accessibilityRole="button"
-            accessibilityLabel="Back to Sign in"
-            hitSlop={10}
-          >
-            <Ionicons name="arrow-back" size={16} color={Colors.textLink} />
-            <Text style={styles.backBtnText} allowFontScaling={false}>
-              Back to Sign in
+          <View style={styles.headerArea}>
+            <Text style={styles.title} allowFontScaling={false}>
+              Choose an account type
             </Text>
+            <Text style={styles.subtitle} allowFontScaling={false}>
+              Select how you would like to use Ambrosia. You can always update your account status later.
+            </Text>
+          </View>
+
+          {/* User card */}
+          <Pressable
+            onPress={() => onSelectRole('user')}
+            accessibilityRole="button"
+            accessibilityLabel="Sign up as a user"
+            style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
+          >
+            <Image
+              source={USER_CARD}
+              style={{ width: cardWidth, aspectRatio: cardAspectRatio }}
+              resizeMode="contain"
+            />
           </Pressable>
-        )}
-      </ScrollView>
+
+          {/* Provider card */}
+          <Pressable
+            onPress={() => onSelectRole('provider')}
+            accessibilityRole="button"
+            accessibilityLabel="Sign up as a provider"
+            style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
+          >
+            <Image
+              source={PROVIDER_CARD}
+              style={{ width: cardWidth, aspectRatio: cardAspectRatio }}
+              resizeMode="contain"
+            />
+          </Pressable>
+
+          {onBackToSignIn && (
+            <Pressable
+              style={styles.backBtn}
+              onPress={onBackToSignIn}
+              accessibilityRole="button"
+              accessibilityLabel="Back to Sign in"
+              hitSlop={10}
+            >
+              <Ionicons name="arrow-back" size={18} color="#D00C0C" />
+              <Text style={styles.backBtnText} allowFontScaling={false}>
+                Back to Sign in
+              </Text>
+            </Pressable>
+          )}
+        </ScrollView>
+      </ImageBackground>
     </View>
   );
 }
@@ -98,33 +117,42 @@ export function SignUpRoleSelector({ onSelectRole, onBackToSignIn }: SignUpRoleS
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: Colors.bgBase,
+    width: '100%',
+    height: '100%',
+    backgroundColor: '#001233',
   },
   flex: {
     flex: 1,
   },
   scrollContent: {
     flexGrow: 1,
-    alignItems: 'center',
     paddingHorizontal: spacing.space4,
   },
+  heroArea: {
+    alignItems: 'flex-start',
+    marginTop: 12,
+    marginBottom: 20,
+  },
+  headerArea: {
+    marginBottom: 24,
+  },
   title: {
-    ...typeScale.headingXL,
+    fontSize: 22,
+    fontWeight: '700',
+    color: '#D00C0C',
     fontFamily: fontFamily.bold,
-    color: Colors.textLink,
-    alignSelf: 'stretch',
-    marginBottom: spacing.space2,
+    marginBottom: 6,
   },
   subtitle: {
-    ...typeScale.bodyMD,
-    fontFamily: fontFamily.regular,
-    color: Colors.textPrimary,
-    alignSelf: 'stretch',
+    fontSize: 14,
     lineHeight: 20,
-    marginBottom: spacing.space6,
+    fontWeight: '400',
+    fontFamily: fontFamily.regular,
+    color: '#FFFFFF',
   },
   card: {
     marginBottom: spacing.space4,
+    alignItems: 'center',
   },
   cardPressed: {
     transform: [{ scale: 0.98 }],
@@ -135,12 +163,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.space2,
-    marginTop: spacing.space6,
+    marginTop: spacing.space4,
     paddingVertical: spacing.space3,
   },
   backBtnText: {
-    ...typeScale.labelMD,
+    fontSize: 15,
     fontFamily: fontFamily.medium,
-    color: Colors.textLink,
+    fontWeight: '600',
+    color: '#FFFFFF',
   },
 });

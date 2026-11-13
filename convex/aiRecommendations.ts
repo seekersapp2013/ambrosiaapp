@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import { mutation, query, action, internalMutation, internalQuery } from "./_generated/server";
 import { api, internal } from "./_generated/api";
 import { getAuthUserId } from "@convex-dev/auth/server";
+import { cleanKey } from "./feedAI";
 
 // ============================================================================
 // CONTENT ANALYSIS WITH NOVA AI
@@ -27,7 +28,7 @@ export const analyzeContent = action({
     const startTime = Date.now();
 
     try {
-      const novaKey = process.env.VITE_NOVA_API_KEY;
+      const novaKey = cleanKey(process.env.VITE_NOVA_API_KEY) || cleanKey(process.env.NOVA_API_KEY);
 
       if (!novaKey) {
         console.warn("Nova API key not configured, skipping AI analysis");
@@ -796,6 +797,13 @@ export const updateRecommendationCache = internalMutation({
       generatedAt: now,
       expiresAt: args.expiresAt,
     });
+  },
+});
+
+export const deleteRecommendationCache = internalMutation({
+  args: { cacheId: v.id("recommendationCache") },
+  handler: async (ctx, args) => {
+    await ctx.db.delete(args.cacheId);
   },
 });
 

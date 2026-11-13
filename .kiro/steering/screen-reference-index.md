@@ -38,9 +38,23 @@ Always obey `brand-design-guide.md` (always-included) alongside this index.
 - Step 4 — Transaction Pin: #[[file:designs/register-step-4-pin.png]]
 - Step 5 — Health Interest: #[[file:designs/register-step-5-interests.png]]
 
-## Home (Phase 10)
+## Home & Feed (Phase 10)
 
-- "FOR YOU" feed: #[[file:designs/home-foryou-feed.png]]
+- "FOR YOU" feed: #[[file:designs/home-foryou-feed.png]] — implemented in `app/(tabs)/for-you.tsx`
+- Signature Content Card: Phase 6 — implemented in `components/stream/ContentCard.tsx` and `components/stream/FeedSignatureCard.tsx`
+
+## Learn (Phase 10B)
+
+- All content empty state (female doctor): #[[file:../../assets/images/learnbg2.png]]
+- My Courses empty state (male doctor): #[[file:../../assets/images/learnbg1.png]]
+- Enrolled empty state (both doctors): #[[file:../../assets/images/learnbg3.png]]
+- Implementation in `app/(tabs)/learn.tsx`
+
+## Circles (Phase 10D & 10E)
+
+- Circles Discover / Listing screen: implemented in `app/(tabs)/circle.tsx`
+- Signature Circle Card: implemented in `components/stream/CircleDiscoverCard.tsx`
+- Circle Detail screen (Overview & Posts tabs): implemented in `app/(tabs)/circle-detail.tsx`
 
 ---
 

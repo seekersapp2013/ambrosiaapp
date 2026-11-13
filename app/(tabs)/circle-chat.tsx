@@ -1,348 +1,299 @@
 /**
- * Circle Chat — WhatsApp-inspired group chat experience
- * Features: image upload, multi-user colored names, read receipts, time stamps
+ * Circle Chat — Pixel-perfect implementation matching design specification
+ * Features:
+ * - Ambrosia TopNav (CIRCLES) + Sub-header (Back arrow, My Circles & Discover Circles pills)
+ * - Pinned Circle Info Banner (Royal Blue gradient with member count, visibility, category, practitioner)
+ * - WhatsApp-style chat stream on Deep Navy + blue overlay pattern background
+ * - Incoming messages (Midnight Navy #090A45 with avatar on left, sender name + timestamp)
+ * - Outgoing/Doctor messages (Royal Blue #1F63BC with avatar on right, sender name + timestamp)
+ * - Animated typing indicator ("tosin is typing...")
+ * - Docked bottom input bar with circular attachment button, emoji toggle, mic, and send actions
  */
 
-import React, { useState, useRef, useCallback, memo } from "react";
+import React, { useState, useRef, useCallback, memo, useEffect, useMemo } from "react";
 import {
-  View, Text, TouchableOpacity, FlatList, TextInput, StyleSheet,
-  Alert, ActivityIndicator, Animated, KeyboardAvoidingView, Platform, Image,
-  StatusBar, ScrollView, Pressable, Dimensions, Modal,
+  View,
+  Text,
+  TouchableOpacity,
+  FlatList,
+  TextInput,
+  StyleSheet,
+  Alert,
+  ActivityIndicator,
+  Animated,
+  KeyboardAvoidingView,
+  Platform,
+  Image,
+  StatusBar,
+  ScrollView,
+  Pressable,
+  Dimensions,
+  Modal,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
 import { useQuery, useMutation } from "convex/react";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as ImagePicker from "expo-image-picker";
+
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
 import { AppBackground } from "@/components/AppBackground";
-import { MobileCard } from "@/components/MobileCard";
-import { Colors } from "@/constants/Colors";
+import { TopNav } from "@/components/TopNav";
 import { useColors } from "@/hooks/useColors";
 import { useNavigationHistory } from "@/context/NavigationHistoryContext";
 import { useTabBarHeight } from "@/utils/useDeviceClass";
 
-// ── Constants ─────────────────────────────────────────────────────────────────
-const QUICK_EMOJIS = ["👍", "❤️", "😂", "😮", "😢", "🙏", "🔥", "🎉"];
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
+const QUICK_EMOJIS = ["👍", "❤️", "😂", "😮", "😢", "🙏", "🔥", "🎉"];
 
-// WhatsApp-style sender name colors for group chats
-const SENDER_PALETTE = [
-  "#25D366", "#34B7F1", "#FF6B6B", "#A855F7",
-  "#F59E0B", "#EC4899", "#06B6D4", "#84CC16",
-  "#F97316", "#6366F1",
-];
-
-function senderColor(id: string): string {
-  let hash = 0;
-  for (let i = 0; i < id.length; i++) hash = id.charCodeAt(i) + ((hash << 5) - hash);
-  return SENDER_PALETTE[Math.abs(hash) % SENDER_PALETTE.length];
+function formatTimeLabel(ts: number): string {
+  const d = new Date(ts);
+  let hours = d.getHours();
+  const minutes = d.getMinutes().toString().padStart(2, "0");
+  const ampm = hours >= 12 ? "pm" : "am";
+  hours = hours % 12 || 12;
+  return `${hours}.${minutes} ${ampm}`;
 }
 
-function timeLabel(ts: number): string {
-  return new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+function getDateKey(ts: number): string {
+  const d = new Date(ts);
+  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 }
 
-function dateDividerLabel(ts: number): string {
-  const today = new Date(); today.setHours(0, 0, 0, 0);
-  const d = new Date(ts); d.setHours(0, 0, 0, 0);
-  const diff = Math.floor((today.getTime() - d.getTime()) / 86400000);
-  if (diff === 0) return "Today";
-  if (diff === 1) return "Yesterday";
-  const full = new Date(ts);
-  if (diff < 7) return full.toLocaleDateString([], { weekday: "long" });
-  return full.toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
+function formatDateDivider(ts: number): string {
+  const d = new Date(ts);
+  const now = new Date();
+  const todayKey = getDateKey(now.getTime());
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  const yesterdayKey = getDateKey(yesterday.getTime());
+  const key = getDateKey(ts);
+
+  if (key === todayKey) return "today";
+  if (key === yesterdayKey) return "yesterday";
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }
 
-const ROLE_BADGE: Record<string, { label: string; color: string }> = {
-  CREATOR: { label: "Creator", color: "#A855F7" },
-  ADMIN:   { label: "Admin",   color: "#3B82F6" },
-  MODERATOR: { label: "Mod",  color: "#22C55E" },
-};
-
-// ── Avatar component ──────────────────────────────────────────────────────────
-const SenderAvatar = memo(({ sender }: { sender: any }) => {
-  const name: string = sender?.name ?? sender?.username ?? "?";
-  const initial = name[0].toUpperCase();
-  const color = senderColor(sender?.id ?? name);
-
-  if (sender?.avatar) {
-    return (
-      <Image
-        source={{ uri: sender.avatar }}
-        style={styles.avatar}
-        defaultSource={require("@/assets/images/icon.png")}
-      />
-    );
-  }
-  return (
-    <View style={[styles.avatar, styles.avatarFallback, { backgroundColor: color }]}>
-      <Text style={styles.avatarInitial}>{initial}</Text>
-    </View>
-  );
-});
-
-// ── Message bubble ────────────────────────────────────────────────────────────
-interface BubbleProps {
+// ── Message Bubble Component ──────────────────────────────────────────────────
+interface MessageBubbleProps {
   msg: any;
   isOwn: boolean;
-  showAvatar: boolean;
-  showName: boolean;
-  isFirst: boolean;
-  isLast: boolean;
   onLongPress: () => void;
   onReact: (emoji: string) => void;
   onImagePress: (uri: string) => void;
-  onContentLinkPress?: (contentType: string, contentId: string) => void;
-  isDark: boolean;
 }
 
 const MessageBubble = memo(({
-  msg, isOwn, showAvatar, showName, isFirst, isLast, onLongPress, onReact, onImagePress, onContentLinkPress, isDark,
-}: BubbleProps) => {
-  const C = useColors();
-  const nameColor = senderColor(msg.sender?.id ?? "");
-  const role = msg.sender?.role ? ROLE_BADGE[msg.sender.role] : null;
+  msg,
+  isOwn,
+  onLongPress,
+  onReact,
+  onImagePress,
+}: MessageBubbleProps) => {
+  const senderName = msg.sender?.name ?? msg.sender?.username ?? (isOwn ? "You" : "Member");
+  const avatarUri = msg.sender?.avatar;
   const isImage = msg.messageType === "image" && msg.imageUrl;
 
-  // WhatsApp-style bubble: pointed tail on first message in group
-  const bubbleRadius = {
-    borderTopLeftRadius:     isOwn ? 8 : (isFirst ? 0 : 8),
-    borderTopRightRadius:    isOwn ? (isFirst ? 0 : 8) : 8,
-    borderBottomLeftRadius:  isOwn ? 8 : (isLast ? 0 : 8),
-    borderBottomRightRadius: isOwn ? (isLast ? 0 : 8) : 8,
-  };
-
-  // Own messages: branded red tint (dark) or deep red (light)
-  // Others: elevated surface
-  const ownBubbleBg = isDark ? 'rgba(198,34,41,0.18)' : '#C62229';
-  const otherBubbleBg = isDark ? '#1A1A2E' : '#FFFFFF';
-  const ownTextColor = isDark ? '#FFFFFF' : '#FFFFFF';
-  const otherTextColor = isDark ? '#E5E5E5' : '#111827';
-  const ownMetaColor = isDark ? 'rgba(255,255,255,0.55)' : 'rgba(255,255,255,0.7)';
-  const otherMetaColor = isDark ? 'rgba(255,255,255,0.4)' : '#6B7280';
-
   return (
-    <View style={[styles.msgRow, isOwn && styles.msgRowOwn]}>
-      {/* Avatar column — group chat shows avatars for other users */}
+    <View style={[styles.bubbleWrapper, isOwn ? styles.bubbleWrapperRight : styles.bubbleWrapperLeft]}>
+      {/* ── Outer Row: Left Avatar (for incoming) ── */}
       {!isOwn && (
-        <View style={styles.avatarCol}>
-          {showAvatar ? <SenderAvatar sender={msg.sender} /> : null}
+        <View style={styles.avatarLeftWrap}>
+          {avatarUri ? (
+            <Image source={{ uri: avatarUri }} style={styles.msgAvatar} />
+          ) : (
+            <View style={[styles.msgAvatar, styles.avatarFallback]}>
+              <Ionicons name="person" size={14} color="#CBD5E1" />
+            </View>
+          )}
         </View>
       )}
 
-      <View style={[styles.msgBody, isOwn && styles.msgBodyOwn]}>
-        {/* Sender name + role badge (first message in group) */}
-        {!isOwn && showName && (
-          <View style={styles.nameRow}>
-            <Text style={[styles.senderName, { color: nameColor }]}>
-              {msg.sender?.name ?? msg.sender?.username ?? "Unknown"}
-            </Text>
-            {role && (
-              <View style={[styles.roleBadge, { backgroundColor: `${role.color}22`, borderColor: `${role.color}55` }]}>
-                <Text style={[styles.roleLabel, { color: role.color }]}>{role.label}</Text>
-              </View>
-            )}
-            {msg.isPinned && (
-              <Ionicons name="pin" size={10} color="#F59E0B" style={{ marginLeft: 2 }} />
-            )}
-          </View>
-        )}
+      {/* ── Bubble Content Area ── */}
+      <View style={[styles.bubbleContentArea, isOwn && styles.bubbleContentAreaRight]}>
+        {/* Header: Sender Name + Timestamp */}
+        <View style={[styles.bubbleHeaderRow, isOwn && styles.bubbleHeaderRowRight]}>
+          <Text style={styles.senderNameText} numberOfLines={1}>
+            {senderName}
+          </Text>
+          <Text style={styles.timestampText}>
+            {formatTimeLabel(msg.createdAt)}
+          </Text>
+        </View>
 
-        {/* Reply preview */}
-        {msg.replyTo && (
-          <View style={[styles.replyPreview, { backgroundColor: isDark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.05)" }]}>
-            <View style={[styles.replyStripe, { backgroundColor: isOwn ? "rgba(255,255,255,0.6)" : nameColor }]} />
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.replyFrom, { color: isOwn ? "rgba(255,255,255,0.85)" : nameColor }]}>
-                {msg.replyTo.senderName}
-              </Text>
-              <Text style={[styles.replyContent, { color: otherMetaColor }]} numberOfLines={1}>{msg.replyTo.content}</Text>
-            </View>
-          </View>
-        )}
-
-        {/* Bubble */}
+        {/* Message Bubble Box */}
         <TouchableOpacity
           onLongPress={onLongPress}
-          onPress={() => {
-            if (msg.messageType === "content_link" && onContentLinkPress) {
-              try {
-                const data = JSON.parse(msg.content);
-                onContentLinkPress(data.contentType, data.contentId);
-              } catch {}
-            }
-          }}
-          activeOpacity={0.85}
+          activeOpacity={0.88}
           style={[
-            styles.bubble,
-            { backgroundColor: isOwn ? ownBubbleBg : otherBubbleBg },
-            bubbleRadius,
-            isImage && styles.bubbleImage,
+            styles.bubbleBox,
+            isOwn ? styles.bubbleBoxOutgoing : styles.bubbleBoxIncoming,
+            isImage && styles.bubbleBoxImage,
           ]}
         >
-          {/* Image message */}
-          {isImage && (
+          {isImage ? (
             <TouchableOpacity onPress={() => onImagePress(msg.imageUrl)} activeOpacity={0.9}>
-              <Image
-                source={{ uri: msg.imageUrl }}
-                style={styles.msgImage}
-                resizeMode="cover"
-              />
+              <Image source={{ uri: msg.imageUrl }} style={styles.messageImage} resizeMode="cover" />
             </TouchableOpacity>
-          )}
-
-          {/* Text message */}
-          {msg.messageType === "text" && (
-            <Text style={[styles.msgText, { color: isOwn ? ownTextColor : otherTextColor }]}>
+          ) : (
+            <Text style={styles.messageText}>
               {msg.content}
             </Text>
           )}
 
-          {/* Content link message (auto-posted announcement for new articles/pulse) */}
-          {msg.messageType === "content_link" && (() => {
-            try {
-              const data = JSON.parse(msg.content);
-              return (
-                <View style={styles.contentLinkCard}>
-                  <View style={styles.contentLinkIcon}>
-                    <Ionicons
-                      name={data.contentType === "article" ? "document-text" : "play-circle"}
-                      size={18}
-                      color="#fff"
-                    />
-                  </View>
-                  <View style={styles.contentLinkInfo}>
-                    <Text style={styles.contentLinkType}>
-                      📢 New {data.contentType === "article" ? "Article" : "Pulse"}
-                    </Text>
-                    <Text style={styles.contentLinkTitle} numberOfLines={2}>
-                      {data.title || "Untitled"}
-                    </Text>
-                    <Text style={styles.contentLinkCta}>Tap to view →</Text>
-                  </View>
-                </View>
-              );
-            } catch {
-              return <Text style={[styles.msgText, { color: otherTextColor }]}>{msg.content}</Text>;
-            }
-          })()}
-
-          {/* Meta row: edited + time + read ticks */}
-          <View style={[styles.metaRow, isImage && styles.metaRowImage]}>
-            {msg.isEdited && (
-              <Text style={[styles.editedLabel, { color: isOwn ? ownMetaColor : otherMetaColor }]}>edited </Text>
-            )}
-            <Text style={[styles.timeLabel, { color: isOwn ? ownMetaColor : otherMetaColor }]}>
-              {timeLabel(msg.createdAt)}
-            </Text>
-            {isOwn && (
-              <Ionicons
-                name="checkmark-done"
-                size={14}
-                color={isDark ? "#34B7F1" : "rgba(255,255,255,0.8)"}
-                style={{ marginLeft: 3 }}
-              />
-            )}
-          </View>
+          {/* Reactions display */}
+          {msg.reactions && msg.reactions.length > 0 && (
+            <View style={[styles.reactionsRow, isOwn && styles.reactionsRowRight]}>
+              {msg.reactions.map((r: any) => (
+                <TouchableOpacity
+                  key={r.emoji}
+                  onPress={() => onReact(r.emoji)}
+                  style={[styles.reactionPill, r.userReacted && styles.reactionPillActive]}
+                  activeOpacity={0.7}
+                >
+                  <Text style={styles.reactionEmoji}>{r.emoji}</Text>
+                  {r.count > 1 && <Text style={styles.reactionCount}>{r.count}</Text>}
+                </TouchableOpacity>
+              ))}
+            </View>
+          )}
         </TouchableOpacity>
-
-        {/* Reactions row */}
-        {msg.reactions?.length > 0 && (
-          <View style={[styles.reactionsRow, isOwn && styles.reactionsRowOwn]}>
-            {msg.reactions.map((r: any) => (
-              <TouchableOpacity
-                key={r.emoji}
-                style={[styles.reactionChip, { backgroundColor: isDark ? '#1A1A2E' : '#F3F4F6', borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#E5E7EB' }, r.userReacted && { borderColor: C.primary, backgroundColor: isDark ? 'rgba(198,34,41,0.12)' : 'rgba(198,34,41,0.08)' }]}
-                onPress={() => onReact(r.emoji)}
-                activeOpacity={0.7}
-              >
-                <Text style={styles.reactionEmoji}>{r.emoji}</Text>
-                {r.count > 1 && <Text style={[styles.reactionCount, { color: isDark ? '#9CA3AF' : '#6B7280' }]}>{r.count}</Text>}
-              </TouchableOpacity>
-            ))}
-          </View>
-        )}
       </View>
+
+      {/* ── Outer Row: Right Avatar (for outgoing) ── */}
+      {isOwn && (
+        <View style={styles.avatarRightWrap}>
+          {avatarUri ? (
+            <Image source={{ uri: avatarUri }} style={styles.msgAvatar} />
+          ) : (
+            <View style={[styles.msgAvatar, styles.avatarFallbackDoctor]}>
+              <Ionicons name="medkit" size={13} color="#FFFFFF" />
+            </View>
+          )}
+        </View>
+      )}
     </View>
   );
 });
 
-// ── Screen ────────────────────────────────────────────────────────────────────
+// ── Screen Component ──────────────────────────────────────────────────────────
 export default function CircleChatScreen() {
-  const C = useColors();
   const router = useRouter();
   const history = useNavigationHistory();
-  const { circleId } = useLocalSearchParams<{ circleId: string }>();
+  const { circleId, initialQuestion } = useLocalSearchParams<{ circleId: string; initialQuestion?: string }>();
   const flatListRef = useRef<FlatList>(null);
   const insets = useSafeAreaInsets();
   const tabBarHeight = useTabBarHeight();
 
-  const [messageText, setMessageText] = useState("");
+  const [messageText, setMessageText] = useState(initialQuestion ? String(initialQuestion) : "");
   const [isSending, setIsSending] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [showEmojiBar, setShowEmojiBar] = useState(false);
-  const [showMenu, setShowMenu] = useState(false);
   const [fullscreenImage, setFullscreenImage] = useState<string | null>(null);
   const emojiAnim = useRef(new Animated.Value(0)).current;
 
-  const circle = useQuery(api.circles.getCircleById,
-    circleId ? { circleId: circleId as Id<"circles"> } : "skip");
-  const messages = useQuery(api.circleMessages.getMessages,
-    circleId ? { circleId: circleId as Id<"circles">, limit: 80 } : "skip");
-  const pinnedMessages = useQuery(api.circleMessages.getPinnedMessages,
-    circleId ? { circleId: circleId as Id<"circles"> } : "skip");
-  const membersResult = useQuery(api.circleMembers.getCircleMembers,
-    circleId && showMenu ? { circleId: circleId as Id<"circles">, limit: 100 } : "skip");
+  // Typing animation & per-circle typing presence refs
+  const dot1Opacity = useRef(new Animated.Value(0.3)).current;
+  const dot2Opacity = useRef(new Animated.Value(0.3)).current;
+  const dot3Opacity = useRef(new Animated.Value(0.3)).current;
+  const lastTypingSentAt = useRef<number>(0);
+  const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // ── Consultation context — fetch the article/reel that triggered this chat ─
-  const isConsultation = (circle as any)?.isConsultationCircle === true;
-  const consultationContentType = (circle as any)?.consultationContentType as string | undefined;
-  const consultationContentId = (circle as any)?.consultationContentId as string | undefined;
-
-  const contextArticle = useQuery(
-    api.articles.getArticleById,
-    isConsultation && consultationContentType === "article" && consultationContentId
-      ? { articleId: consultationContentId as Id<"articles"> }
-      : "skip"
+  // Convex Queries & Mutations
+  const circle = useQuery(
+    api.circles.getCircleById,
+    circleId ? { circleId: circleId as Id<"circles"> } : "skip"
+  ) as any;
+  const rawMessages = useQuery(
+    api.circleMessages.getMessages,
+    circleId ? { circleId: circleId as Id<"circles">, limit: 100 } : "skip"
   );
-  const contextReel = useQuery(
-    api.reels.getReelById,
-    isConsultation && consultationContentType === "reel" && consultationContentId
-      ? { reelId: consultationContentId as Id<"reels"> }
-      : "skip"
+  const typingUsers = useQuery(
+    api.circleMessages.getTypingUsers,
+    circleId ? { circleId: circleId as Id<"circles"> } : "skip"
   );
+  const viewer = useQuery(api.users.viewer) as any;
 
-  // ── Referral context — fetch the referral that created this circle ─────────
-  const isReferral = (circle as any)?.isReferralCircle === true;
-  const referralId = (circle as any)?.referralId as string | undefined;
-
-  const contextReferral = useQuery(
-    api.referrals.getReferralById,
-    isReferral && referralId
-      ? { referralId: referralId as Id<"referrals"> }
-      : "skip"
-  );
-
-  const sendMessage    = useMutation(api.circleMessages.sendMessage);
-  const deleteMsg      = useMutation(api.circleMessages.deleteMessage);
-  const togglePin      = useMutation(api.circleMessages.togglePinMessage);
-  const addReaction    = useMutation(api.circleMessages.addReaction);
-  const leaveCircle    = useMutation(api.circleMembers.leaveCircle);
+  const sendMessage = useMutation(api.circleMessages.sendMessage);
+  const deleteMsg = useMutation(api.circleMessages.deleteMessage);
+  const addReaction = useMutation(api.circleMessages.addReaction);
+  const setTyping = useMutation(api.circleMessages.setTyping);
   const generateUpload = useMutation(api.files.generateUploadUrl);
 
-  const isAdmin = ["CREATOR","ADMIN","MODERATOR"].includes(circle?.membership?.role ?? "");
-  const inputPaddingBottom = tabBarHeight + insets.bottom + 8;
+  const hasTypingUsers = Boolean(typingUsers && typingUsers.length > 0);
 
-  // ── Emoji bar toggle ──────────────────────────────────────────────────────
-  const toggleEmojiBar = () => {
-    const toVal = showEmojiBar ? 0 : 52;
-    setShowEmojiBar(!showEmojiBar);
-    Animated.spring(emojiAnim, { toValue: toVal, useNativeDriver: false, friction: 10 }).start();
+  useEffect(() => {
+    if (!hasTypingUsers) return;
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(dot1Opacity, { toValue: 1, duration: 250, useNativeDriver: true }),
+        Animated.timing(dot2Opacity, { toValue: 1, duration: 250, useNativeDriver: true }),
+        Animated.timing(dot3Opacity, { toValue: 1, duration: 250, useNativeDriver: true }),
+        Animated.timing(dot1Opacity, { toValue: 0.3, duration: 250, useNativeDriver: true }),
+        Animated.timing(dot2Opacity, { toValue: 0.3, duration: 250, useNativeDriver: true }),
+        Animated.timing(dot3Opacity, { toValue: 0.3, duration: 250, useNativeDriver: true }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [hasTypingUsers, dot1Opacity, dot2Opacity, dot3Opacity]);
+
+  // Clear typing indicator when leaving or switching circles
+  useEffect(() => {
+    return () => {
+      if (typingTimeoutRef.current) {
+        clearTimeout(typingTimeoutRef.current);
+      }
+      if (circleId) {
+        setTyping({ circleId: circleId as Id<"circles">, isTyping: false }).catch(() => {});
+      }
+    };
+  }, [circleId, setTyping]);
+
+  const handleTextChange = (text: string) => {
+    setMessageText(text);
+    if (!circleId) return;
+
+    if (typingTimeoutRef.current) {
+      clearTimeout(typingTimeoutRef.current);
+    }
+
+    if (text.trim().length > 0) {
+      const now = Date.now();
+      if (now - lastTypingSentAt.current > 2500) {
+        lastTypingSentAt.current = now;
+        setTyping({ circleId: circleId as Id<"circles">, isTyping: true }).catch(() => {});
+      }
+      typingTimeoutRef.current = setTimeout(() => {
+        lastTypingSentAt.current = 0;
+        setTyping({ circleId: circleId as Id<"circles">, isTyping: false }).catch(() => {});
+      }, 4000);
+    } else {
+      lastTypingSentAt.current = 0;
+      setTyping({ circleId: circleId as Id<"circles">, isTyping: false }).catch(() => {});
+    }
   };
 
-  // ── Image upload ──────────────────────────────────────────────────────────
+  const currentUserId = viewer?._id ?? (circle?.membership as any)?.userId;
+  const isAdmin = ["CREATOR", "ADMIN", "MODERATOR"].includes(circle?.membership?.role ?? "");
+
+  // Author attribution for Circle Banner (purely dynamic)
+  const creatorJob = circle?.creator?.jobTitle || circle?.creator?.specialization;
+  const creatorName = circle?.creator?.name || circle?.creator?.username;
+  const authorDisplay = creatorJob && creatorName
+    ? `${creatorJob} ${creatorName}`
+    : creatorName || circle?.subtitle || "";
+
+  // Emoji bar toggle
+  const toggleEmojiBar = () => {
+    const toVal = showEmojiBar ? 0 : 50;
+    setShowEmojiBar(!showEmojiBar);
+    Animated.spring(emojiAnim, { toValue: toVal, useNativeDriver: false, friction: 9 }).start();
+  };
+
+  // Image upload
   const handleImagePick = async () => {
     try {
       const result = await ImagePicker.launchImageLibraryAsync({
@@ -355,11 +306,7 @@ export default function CircleChatScreen() {
 
       setIsUploading(true);
       const asset = result.assets[0];
-
-      // Get upload URL from Convex
       const uploadUrl = await generateUpload();
-
-      // Upload the image
       const response = await fetch(asset.uri);
       const blob = await response.blob();
       const uploadResult = await fetch(uploadUrl, {
@@ -367,17 +314,15 @@ export default function CircleChatScreen() {
         headers: { "Content-Type": asset.mimeType ?? "image/jpeg" },
         body: blob,
       });
-
       const { storageId } = await uploadResult.json();
 
-      // Send as image message
       await sendMessage({
         circleId: circleId as Id<"circles">,
         messageType: "image",
         content: storageId,
       });
 
-      setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 80);
+      setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 100);
     } catch (err: any) {
       Alert.alert("Upload Failed", err?.message ?? "Could not upload image.");
     } finally {
@@ -385,347 +330,334 @@ export default function CircleChatScreen() {
     }
   };
 
-  // ── Camera capture ────────────────────────────────────────────────────────
-  const handleCameraCapture = async () => {
-    try {
-      const { status } = await ImagePicker.requestCameraPermissionsAsync();
-      if (status !== "granted") {
-        Alert.alert("Permission Required", "Camera access is needed to take photos.");
-        return;
-      }
-
-      const result = await ImagePicker.launchCameraAsync({
-        allowsEditing: true,
-        quality: 0.8,
-      });
-
-      if (result.canceled || !result.assets?.[0]) return;
-
-      setIsUploading(true);
-      const asset = result.assets[0];
-
-      const uploadUrl = await generateUpload();
-      const response = await fetch(asset.uri);
-      const blob = await response.blob();
-      const uploadResult = await fetch(uploadUrl, {
-        method: "POST",
-        headers: { "Content-Type": asset.mimeType ?? "image/jpeg" },
-        body: blob,
-      });
-
-      const { storageId } = await uploadResult.json();
-
-      await sendMessage({
-        circleId: circleId as Id<"circles">,
-        messageType: "image",
-        content: storageId,
-      });
-
-      setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 80);
-    } catch (err: any) {
-      Alert.alert("Camera Error", err?.message ?? "Could not capture image.");
-    } finally {
-      setIsUploading(false);
-    }
-  };
-
-  // ── Send text ─────────────────────────────────────────────────────────────
+  // Send message
   const handleSend = async () => {
     const text = messageText.trim();
     if (!text || !circleId) return;
+
+    if (typingTimeoutRef.current) {
+      clearTimeout(typingTimeoutRef.current);
+    }
+    lastTypingSentAt.current = 0;
+
     setIsSending(true);
     setMessageText("");
     try {
-      await sendMessage({ circleId: circleId as Id<"circles">, messageType: "text", content: text });
-      setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 80);
+      await sendMessage({
+        circleId: circleId as Id<"circles">,
+        messageType: "text",
+        content: text,
+      });
+      setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 100);
     } catch (err: any) {
-      Alert.alert("Error", err?.message ?? "Failed to send.");
+      Alert.alert("Error", err?.message ?? "Failed to send message.");
       setMessageText(text);
-    } finally { setIsSending(false); }
+    } finally {
+      setIsSending(false);
+    }
   };
 
-  // ── Long-press menu ───────────────────────────────────────────────────────
+  // Long press options
   const handleLongPress = useCallback((msg: any, isOwn: boolean) => {
     const opts: any[] = [];
-    if (isAdmin) opts.push({
-      text: msg.isPinned ? "Unpin message" : "📌 Pin message",
-      onPress: async () => { try { await togglePin({ messageId: msg._id as Id<"circleMessages"> }); } catch {} },
-    });
-    if (isOwn || isAdmin) opts.push({
-      text: "🗑 Delete",
-      style: "destructive",
-      onPress: () => Alert.alert("Delete message?", "This cannot be undone.", [
-        { text: "Cancel", style: "cancel" },
-        { text: "Delete", style: "destructive", onPress: async () => {
-          try { await deleteMsg({ messageId: msg._id as Id<"circleMessages"> }); } catch {}
-        }},
-      ]),
-    });
-    if (!opts.length) return;
-    opts.push({ text: "Cancel", style: "cancel", onPress: () => {} });
-    Alert.alert("Message options", undefined as any, opts);
-  }, [isAdmin, togglePin, deleteMsg]);
+    if (isOwn || isAdmin) {
+      opts.push({
+        text: "Delete Message",
+        style: "destructive",
+        onPress: async () => {
+          try {
+            await deleteMsg({ messageId: msg._id as Id<"circleMessages"> });
+          } catch {}
+        },
+      });
+    }
+    opts.push({ text: "Cancel", style: "cancel" });
+    Alert.alert("Message Options", undefined as any, opts);
+  }, [isAdmin, deleteMsg]);
 
-  // ── Reaction ──────────────────────────────────────────────────────────────
+  // Reaction handler
   const handleReact = useCallback(async (msgId: string, emoji: string) => {
-    try { await addReaction({ messageId: msgId as Id<"circleMessages">, emoji }); } catch {}
+    try {
+      await addReaction({ messageId: msgId as Id<"circleMessages">, emoji });
+    } catch {}
   }, [addReaction]);
 
-  // ── Leave circle ──────────────────────────────────────────────────────────
-  const handleLeave = useCallback(() => {
-    Alert.alert(
-      "Leave Circle",
-      `Are you sure you want to leave "${circle?.name ?? "this circle"}"?`,
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Leave",
-          style: "destructive",
-          onPress: async () => {
-            try {
-              await leaveCircle({ circleId: circleId as Id<"circles"> });
-              setShowMenu(false);
-              history.goBack(router, "/(tabs)/circle");
-            } catch (err: any) {
-              Alert.alert("Error", err?.message ?? "Could not leave circle.");
-            }
-          },
-        },
-      ]
-    );
-  }, [circle, circleId, leaveCircle, router, history]);
+  // Build dynamic message stream with date dividers
+  const displayList = useMemo(() => {
+    if (!rawMessages || rawMessages.length === 0) return [];
+    const items: any[] = [];
+    let lastDateKey = "";
+    for (const msg of rawMessages) {
+      const key = getDateKey(msg.createdAt);
+      if (key !== lastDateKey) {
+        lastDateKey = key;
+        items.push({
+          _id: `date-${key}`,
+          _isDateDivider: true,
+          label: formatDateDivider(msg.createdAt),
+        });
+      }
+      items.push(msg);
+    }
+    return items;
+  }, [rawMessages]);
 
-  // ── renderItem ────────────────────────────────────────────────────────────
-  const renderItem = useCallback(({ item: msg, index }: { item: any; index: number }) => {
-    const list = messages as any[] ?? [];
-    const prev = index > 0 ? list[index - 1] : null;
-    const next = index < list.length - 1 ? list[index + 1] : null;
-    const isOwn = msg.sender?.id === (circle?.membership as any)?.userId;
+  const typingLabel = useMemo(() => {
+    if (!typingUsers || typingUsers.length === 0) return "";
+    if (typingUsers.length === 1) return `${typingUsers[0]} is typing...`;
+    if (typingUsers.length === 2) return `${typingUsers[0]} and ${typingUsers[1]} are typing...`;
+    return `${typingUsers[0]} and ${typingUsers.length - 1} others are typing...`;
+  }, [typingUsers]);
 
-    const newDay = !prev ||
-      new Date(msg.createdAt).toDateString() !== new Date(prev.createdAt).toDateString();
-    const sameSenderPrev = !newDay && prev?.sender?.id === msg.sender?.id;
-    const sameSenderNext = next?.sender?.id === msg.sender?.id &&
-      new Date(msg.createdAt).toDateString() === new Date(next.createdAt).toDateString();
+  const renderItem = useCallback(({ item }: { item: any }) => {
+    if (item._isDateDivider) {
+      return (
+        <View style={styles.dateDividerWrap}>
+          <View style={styles.dateDividerPill}>
+            <Text style={styles.dateDividerText}>{item.label}</Text>
+          </View>
+        </View>
+      );
+    }
 
-    const showAvatar = !isOwn && !sameSenderNext;
-    const showName   = !isOwn && !sameSenderPrev;
-    const isFirst    = !sameSenderPrev;
-    const isLast     = !sameSenderNext;
-    const gap        = sameSenderPrev ? 2 : 10;
+    const isOwn = item.isOwn !== undefined
+      ? item.isOwn
+      : (item.senderId === currentUserId || item.sender?.id === currentUserId);
 
     return (
-      <View style={{ marginTop: gap }}>
-        {newDay && (
-          <View style={styles.dateDivider}>
-            <View style={[styles.divPill, { backgroundColor: C.isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)' }]}>
-              <Text style={[styles.divLabel, { color: C.isDark ? '#9CA3AF' : '#6B7280' }]}>
-                {dateDividerLabel(msg.createdAt)}
-              </Text>
-            </View>
-          </View>
-        )}
-        <MessageBubble
-          msg={msg}
-          isOwn={isOwn}
-          showAvatar={showAvatar}
-          showName={showName}
-          isFirst={isFirst}
-          isLast={isLast}
-          onLongPress={() => handleLongPress(msg, isOwn)}
-          onReact={(emoji) => handleReact(msg._id, emoji)}
-          onImagePress={(uri) => setFullscreenImage(uri)}
-          onContentLinkPress={(contentType, contentId) => {
-            if (contentType === "article") {
-              router.push({ pathname: "/(tabs)/article-viewer", params: { articleId: contentId } } as any);
-            } else if (contentType === "event") {
-              router.push({ pathname: "/(tabs)/booking/event-detail", params: { eventId: contentId } } as any);
-            } else if (contentType === "reel") {
-              router.push({ pathname: "/(tabs)/pulse", params: { reelId: contentId } } as any);
-            }
-          }}
-          isDark={C.isDark}
-        />
-      </View>
+      <MessageBubble
+        msg={item}
+        isOwn={Boolean(isOwn)}
+        onLongPress={() => handleLongPress(item, Boolean(isOwn))}
+        onReact={(emoji) => handleReact(item._id, emoji)}
+        onImagePress={(uri) => setFullscreenImage(uri)}
+      />
     );
-  }, [messages, circle, handleLongPress, handleReact, C.isDark]);
+  }, [currentUserId, handleLongPress, handleReact]);
 
-  // ── Loading guard ─────────────────────────────────────────────────────────
-  if (circle === undefined || messages === undefined) {
-    return (
-      <AppBackground>
-        <MobileCard containerStyle={styles.cardContainer} style={styles.card}>
-          <View style={styles.center}>
-            <ActivityIndicator size="large" color={C.primary} />
-          </View>
-        </MobileCard>
-      </AppBackground>
-    );
-  }
+  const handleOpenConsultationContent = () => {
+    const content = circle?.consultationContent;
+    if (!content) return;
+    if (content.type === "article") {
+      router.push({ pathname: "/(tabs)/article-viewer", params: { articleId: content.id } } as any);
+    } else if (content.type === "reel") {
+      router.push({ pathname: "/(tabs)/reel-viewer", params: { reelId: content.id } } as any);
+    } else if (content.type === "course") {
+      router.push({ pathname: "/(tabs)/course-viewer", params: { courseId: content.id } } as any);
+    }
+  };
 
-  const latestPinned = pinnedMessages?.[0] ?? null;
-
-  // WhatsApp-style chat background color
-  const chatBg = C.isDark ? '#0B141A' : '#ECE5DD';
+  const handleOpenReferralDetail = () => {
+    const refId = circle?.referralInfo?.id || circle?.referralId;
+    if (!refId) return;
+    router.push({ pathname: "/(tabs)/booking/referral-detail", params: { referralId: refId } } as any);
+  };
 
   return (
     <AppBackground>
       <StatusBar barStyle="light-content" />
-      <MobileCard containerStyle={styles.cardContainer} style={styles.card}>
+
+      {/* ── Exact #0E224D Blue Overlay over medical pattern background ── */}
+      <View style={styles.chatBlueOverlay} pointerEvents="none" />
+
       <KeyboardAvoidingView
-        style={{ flex: 1 }}
+        style={styles.keyboardContainer}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
-        keyboardVerticalOffset={tabBarHeight + insets.bottom}
+        keyboardVerticalOffset={Platform.OS === "ios" ? 10 : 0}
       >
+        {/* ── 1. TopNav Architecture (CIRCLES) ── */}
+        <TopNav variant="feed" feedLabel="CIRCLES" showBackButton={false} />
 
-        {/* ── Header ────────────────────────────────────────────────── */}
-        <View style={[styles.header, { backgroundColor: C.bgTabBar, borderBottomColor: C.borderTabBar }]}>
+        {/* ── 2. Sub-Header (Back Arrow + My Circles / Discover Circles Pills) ── */}
+        <View style={styles.subHeader}>
           <TouchableOpacity
+            style={styles.subHeaderBackBtn}
             onPress={() => history.goBack(router, "/(tabs)/circle")}
-            style={styles.headerIconBtn}
-            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            activeOpacity={0.75}
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
           >
-            <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
+            <Ionicons name="arrow-back" size={24} color="#FFFFFF" />
           </TouchableOpacity>
 
-          <TouchableOpacity
-            style={styles.headerMain}
-            activeOpacity={0.8}
-            onPress={() => router.push({ pathname: "/(tabs)/circle-detail", params: { circleId } } as any)}
-          >
-            <View style={styles.headerAvatarWrap}>
-              {circle?.coverImage
-                ? <Image source={{ uri: circle.coverImage }} style={styles.headerAvatar} />
-                : <View style={[styles.headerAvatar, styles.headerAvatarFallback]}>
-                    <Ionicons
-                      name={(circle as any)?.isReferralCircle ? "git-network-outline" : "people"}
-                      size={18}
-                      color={(circle as any)?.isReferralCircle ? "#F59E0B" : C.primary}
-                    />
-                  </View>
-              }
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.headerTitle} numberOfLines={1}>
-                {circle?.parentCircleId ? `${circle?.name ?? "Sub-circle"}` : (circle?.name ?? "Circle")}
-              </Text>
-              <Text style={styles.headerSub}>
-                {circle?.parentCircleId
-                  ? `${circle?.currentMembers ?? 0} members`
-                  : `${circle?.currentMembers ?? 0} members`}
-              </Text>
-            </View>
-          </TouchableOpacity>
+          <View style={styles.subHeaderPills}>
+            <TouchableOpacity
+              style={styles.myCirclesPill}
+              onPress={() => router.push({ pathname: "/(tabs)/circle", params: { initialView: "my-circles" } } as any)}
+              activeOpacity={0.85}
+            >
+              <Text style={styles.myCirclesPillText}>My Circles</Text>
+            </TouchableOpacity>
 
-          <TouchableOpacity style={styles.headerIconBtn} onPress={() => setShowMenu(true)}>
-            <Ionicons name="ellipsis-vertical" size={20} color="#FFFFFF" />
-          </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.discoverCirclesPill}
+              onPress={() => router.push({ pathname: "/(tabs)/circle", params: { initialView: "discover-categories" } } as any)}
+              activeOpacity={0.85}
+            >
+              <Text style={styles.discoverCirclesPillText}>Discover Circles</Text>
+            </TouchableOpacity>
+          </View>
         </View>
 
-        {/* ── Pinned banner ──────────────────────────────────────────── */}
-        {latestPinned && (
-          <View style={[styles.pinnedBar, { backgroundColor: C.isDark ? 'rgba(245,158,11,0.08)' : 'rgba(245,158,11,0.1)' }]}>
-            <Ionicons name="pin" size={13} color="#F59E0B" style={{ marginRight: 6 }} />
-            <Text style={[styles.pinnedText, { color: C.isDark ? '#F59E0B' : '#92400E' }]} numberOfLines={1}>
-              {latestPinned.content}
-            </Text>
-          </View>
+        {/* ── 3. Pinned Circle Info Banner ── */}
+        <TouchableOpacity
+          style={styles.circleBanner}
+          activeOpacity={0.88}
+          onPress={() => router.push({ pathname: "/(tabs)/circle-detail", params: { circleId } } as any)}
+        >
+          <LinearGradient
+            colors={["#1B58D0", "#0D2E84"]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={styles.bannerGradient}
+          >
+            {/* Left avatar badge */}
+            <View style={styles.bannerAvatarWrap}>
+              {circle?.coverImage ? (
+                <Image source={{ uri: circle.coverImage }} style={styles.bannerAvatarImg} resizeMode="cover" />
+              ) : (
+                <Ionicons name="happy" size={22} color="#0B2253" />
+              )}
+            </View>
+
+            {/* Right info details */}
+            <View style={styles.bannerInfo}>
+              <Text style={styles.bannerTitle} numberOfLines={1}>
+                {circle?.name ?? "Circle"}
+              </Text>
+
+              <View style={styles.bannerMetaRow}>
+                <View style={styles.bannerMetaItem}>
+                  <Ionicons name="people" size={10} color="#CBD5E1" />
+                  <Text style={styles.bannerMetaText}>{circle?.currentMembers ?? 0} members</Text>
+                </View>
+
+                <View style={styles.bannerMetaItem}>
+                  <Ionicons name="globe-outline" size={10} color="#CBD5E1" />
+                  <Text style={styles.bannerMetaText}>{circle?.type === "PRIVATE" ? "Private" : "Public"}</Text>
+                </View>
+
+                {circle?.category ? (
+                  <View style={styles.bannerMetaItem}>
+                    <Ionicons name="medkit-outline" size={10} color="#CBD5E1" />
+                    <Text style={styles.bannerMetaText}>{circle.category}</Text>
+                  </View>
+                ) : null}
+
+                {authorDisplay ? (
+                  <Text style={styles.bannerCreatorText} numberOfLines={1}>
+                    {authorDisplay}
+                  </Text>
+                ) : null}
+              </View>
+            </View>
+          </LinearGradient>
+        </TouchableOpacity>
+
+        {/* ── 3b. Ask Feature Triggering Content Card ── */}
+        {circle?.consultationContent && (
+          <TouchableOpacity
+            style={styles.contextBanner}
+            onPress={handleOpenConsultationContent}
+            activeOpacity={0.85}
+            accessibilityRole="button"
+            accessibilityLabel={`View ${circle.consultationContent.type}: ${circle.consultationContent.title}`}
+          >
+            <View style={styles.contextThumbWrap}>
+              {circle.consultationContent.coverImage ? (
+                <Image source={{ uri: circle.consultationContent.coverImage }} style={styles.contextThumbImg} resizeMode="cover" />
+              ) : (
+                <Ionicons
+                  name={
+                    circle.consultationContent.type === "reel"
+                      ? "play-circle-outline"
+                      : circle.consultationContent.type === "course"
+                      ? "school-outline"
+                      : "document-text-outline"
+                  }
+                  size={18}
+                  color="#559EFD"
+                />
+              )}
+            </View>
+            <View style={styles.contextInfo}>
+              <Text style={styles.contextLabel}>
+                ASKED ABOUT · {circle.consultationContent.type === "reel" ? "PULSE" : circle.consultationContent.type.toUpperCase()}
+              </Text>
+              <Text style={styles.contextTitle} numberOfLines={1}>
+                {circle.consultationContent.title}
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={16} color="#93C5FD" />
+          </TouchableOpacity>
         )}
 
-        {/* ── Message list with WhatsApp-style background ─────────── */}
-        <View style={[styles.chatArea, { backgroundColor: chatBg }]}>
-          {/* Subtle doodle-like pattern overlay */}
-          <View style={[StyleSheet.absoluteFill, { opacity: C.isDark ? 0.03 : 0.04 }]}>
-            <View style={styles.patternOverlay} />
-          </View>
+        {/* ── 3c. Referral Care Circle Context Card ── */}
+        {circle?.isReferralCircle && circle?.referralInfo && (
+          <TouchableOpacity
+            style={[styles.contextBanner, styles.referralContextBanner]}
+            onPress={handleOpenReferralDetail}
+            activeOpacity={0.85}
+            accessibilityRole="button"
+            accessibilityLabel={`View referral: ${circle.referralInfo.title}`}
+          >
+            <View style={[styles.contextThumbWrap, styles.referralIconWrap]}>
+              <Ionicons name="medical" size={18} color="#F59E0B" />
+            </View>
+            <View style={styles.contextInfo}>
+              <Text style={[styles.contextLabel, styles.referralContextLabel]}>
+                CARE REFERRAL · {circle.referralInfo.status}
+              </Text>
+              <Text style={styles.contextTitle} numberOfLines={1}>
+                {circle.referralInfo.title}
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={16} color="#FCD34D" />
+          </TouchableOpacity>
+        )}
 
+        {/* ── 5. Message Stream ── */}
+        {rawMessages === undefined ? (
+          <View style={styles.streamEmptyState}>
+            <ActivityIndicator size="small" color="#559EFD" />
+          </View>
+        ) : displayList.length === 0 ? (
+          <View style={styles.streamEmptyState}>
+            <Ionicons name="chatbubbles-outline" size={34} color="rgba(147, 197, 253, 0.45)" />
+            <Text style={styles.streamEmptyText}>No messages yet. Start the conversation!</Text>
+          </View>
+        ) : (
           <FlatList
             ref={flatListRef}
-            data={messages as any[]}
+            data={displayList}
             renderItem={renderItem}
             keyExtractor={(item: any) => item._id}
-            contentContainerStyle={styles.listContent}
+            contentContainerStyle={styles.messagesListContent}
             showsVerticalScrollIndicator={false}
             onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: false })}
             onLayout={() => flatListRef.current?.scrollToEnd({ animated: false })}
-            ListHeaderComponent={
-              isConsultation && (contextArticle || contextReel) ? (
-                <TouchableOpacity
-                  style={[styles.contextBanner, { backgroundColor: C.isDark ? 'rgba(59,130,246,0.1)' : 'rgba(59,130,246,0.08)', borderColor: C.isDark ? 'rgba(59,130,246,0.25)' : 'rgba(59,130,246,0.2)' }]}
-                  activeOpacity={0.75}
-                  onPress={() => {
-                    if (consultationContentType === "article" && consultationContentId) {
-                      router.push({ pathname: "/(tabs)/article-viewer", params: { articleId: consultationContentId } } as any);
-                    } else if (consultationContentType === "reel" && consultationContentId) {
-                      router.push({ pathname: "/(tabs)/reel-viewer", params: { reelId: consultationContentId } } as any);
-                    }
-                  }}
-                  accessibilityRole="link"
-                  accessibilityLabel={`View the ${consultationContentType} that started this conversation`}
-                >
-                  <View style={[styles.contextIcon, { backgroundColor: C.isDark ? 'rgba(59,130,246,0.2)' : 'rgba(59,130,246,0.12)' }]}>
-                    <Ionicons
-                      name={consultationContentType === "article" ? "document-text-outline" : "videocam-outline"}
-                      size={18}
-                      color="#3B82F6"
-                    />
-                  </View>
-                  <View style={styles.contextInfo}>
-                    <Text style={[styles.contextLabel, { color: C.isDark ? '#93C5FD' : '#2563EB' }]}>
-                      Conversation started from {consultationContentType === "article" ? "an article" : "a pulse"}
-                    </Text>
-                    <Text style={[styles.contextTitle, { color: C.isDark ? '#E5E7EB' : '#1F2937' }]} numberOfLines={1}>
-                      {consultationContentType === "article"
-                        ? (contextArticle as any)?.title ?? "Article"
-                        : (contextReel as any)?.caption ?? "Pulse"}
-                    </Text>
-                  </View>
-                  <Ionicons name="open-outline" size={14} color={C.isDark ? '#93C5FD' : '#2563EB'} />
-                </TouchableOpacity>
-              ) : isReferral && contextReferral ? (
-                <TouchableOpacity
-                  style={[styles.contextBanner, { backgroundColor: C.isDark ? 'rgba(245,158,11,0.1)' : 'rgba(245,158,11,0.08)', borderColor: C.isDark ? 'rgba(245,158,11,0.25)' : 'rgba(245,158,11,0.2)' }]}
-                  activeOpacity={0.75}
-                  onPress={() => {
-                    router.push({ pathname: "/(tabs)/booking/referral-detail", params: { referralId: referralId! } } as any);
-                  }}
-                  accessibilityRole="link"
-                  accessibilityLabel="View the referral that started this conversation"
-                >
-                  <View style={[styles.contextIcon, { backgroundColor: C.isDark ? 'rgba(245,158,11,0.2)' : 'rgba(245,158,11,0.12)' }]}>
-                    <Ionicons name="git-network-outline" size={18} color="#F59E0B" />
-                  </View>
-                  <View style={styles.contextInfo}>
-                    <Text style={[styles.contextLabel, { color: C.isDark ? '#FCD34D' : '#92400E' }]}>
-                      Conversation started from a referral
-                    </Text>
-                    <Text style={[styles.contextTitle, { color: C.isDark ? '#E5E7EB' : '#1F2937' }]} numberOfLines={1}>
-                      {(contextReferral as any)?.title ?? (contextReferral as any)?.referralTitle ?? "Referral"}
-                    </Text>
-                  </View>
-                  <Ionicons name="open-outline" size={14} color={C.isDark ? '#FCD34D' : '#92400E'} />
-                </TouchableOpacity>
-              ) : null
-            }
-            ListEmptyComponent={
-              <View style={styles.empty}>
-                <View style={[styles.emptyCircle, { backgroundColor: C.isDark ? 'rgba(198,34,41,0.12)' : 'rgba(198,34,41,0.08)' }]}>
-                  <Ionicons name="chatbubbles-outline" size={44} color={C.primary} />
-                </View>
-                <Text style={[styles.emptyTitle, { color: C.isDark ? '#D1D5DB' : '#374151' }]}>No messages yet</Text>
-                <Text style={[styles.emptySub, { color: C.isDark ? '#6B7280' : '#6B7280' }]}>Be the first to say something!</Text>
-              </View>
-            }
           />
-        </View>
+        )}
 
-        {/* ── Quick emoji bar ────────────────────────────────────────── */}
-        <Animated.View style={[styles.emojiBar, { height: emojiAnim, overflow: "hidden", backgroundColor: C.bgTabBar }]}>
+        {/* ── 6. Animated Typing Indicator (ONLY when real user is typing in THIS circle) ── */}
+        {hasTypingUsers && (
+          <View style={styles.typingIndicatorRow}>
+            <View style={styles.typingCapsule}>
+              <Animated.View style={[styles.typingDotCircle, { opacity: dot1Opacity }]} />
+              <Animated.View style={[styles.typingDotCircle, { opacity: dot2Opacity }]} />
+              <Animated.View style={[styles.typingDotCircle, { opacity: dot3Opacity }]} />
+            </View>
+            <Text style={styles.typingText}>{typingLabel}</Text>
+          </View>
+        )}
+
+        {/* ── 7. Quick Emoji Bar (Collapsible) ── */}
+        <Animated.View style={[styles.emojiBar, { height: emojiAnim, overflow: "hidden" }]}>
           <View style={styles.emojiBarInner}>
             {QUICK_EMOJIS.map((e) => (
               <TouchableOpacity
                 key={e}
-                onPress={() => setMessageText((t) => t + e)}
+                onPress={() => handleTextChange(messageText + e)}
                 style={styles.emojiBtn}
               >
                 <Text style={styles.emojiBtnText}>{e}</Text>
@@ -734,228 +666,85 @@ export default function CircleChatScreen() {
           </View>
         </Animated.View>
 
-        {/* ── Write Announcement button (for admins in Announcement sub-circles) ── */}
-        {(circle as any)?.subCircleType === "ANNOUNCEMENT" && isAdmin && (
+        {/* ── 8. Bottom Action Input Bar (Docked above Bottom Tab Bar) ── */}
+        <View style={[styles.bottomBarContainer, { paddingBottom: tabBarHeight + insets.bottom + 8 }]}>
+          {/* Attachment button */}
           <TouchableOpacity
-            style={[styles.writeAnnouncementBtn, { backgroundColor: C.isDark ? 'rgba(198,34,41,0.12)' : 'rgba(198,34,41,0.08)' }]}
+            style={styles.attachBtn}
+            onPress={handleImagePick}
             activeOpacity={0.8}
-            onPress={() =>
-              router.push({
-                pathname: "/(tabs)/write-article",
-                params: { circleId: circleId, fromAnnouncement: "true" },
-              } as any)
-            }
+            disabled={isUploading}
+            accessibilityRole="button"
+            accessibilityLabel="Attach image"
           >
-            <Ionicons name="create-outline" size={16} color={C.primary} />
-            <Text style={[styles.writeAnnouncementText, { color: C.primary }]}>Write Announcement</Text>
-          </TouchableOpacity>
-        )}
-
-        {/* ── Input row ──────────────────────────────────────────────── */}
-        {/* Hide input for non-admins in ADMINS_ONLY circles (e.g. Announcements) */}
-        {(circle as any)?.postingPermission === "ADMINS_ONLY" && !isAdmin ? (
-          <View style={[styles.inputRow, { paddingBottom: inputPaddingBottom, backgroundColor: C.bgTabBar, justifyContent: "center" }]}>
-            <View style={styles.adminOnlyNotice}>
-              <Ionicons name="lock-closed-outline" size={14} color={C.textMuted} />
-              <Text style={[styles.adminOnlyText, { color: C.textMuted }]}>Only admins can post in this circle</Text>
-            </View>
-          </View>
-        ) : (
-        <View style={[styles.inputRow, { paddingBottom: inputPaddingBottom, backgroundColor: C.bgTabBar }]}>
-          {/* Emoji toggle */}
-          <TouchableOpacity onPress={toggleEmojiBar} style={styles.inputIconBtn}>
-            <Ionicons
-              name={showEmojiBar ? "close-circle-outline" : "happy-outline"}
-              size={24}
-              color="#9CA3AF"
-            />
+            {isUploading ? (
+              <ActivityIndicator size="small" color="#071434" />
+            ) : (
+              <Ionicons name="attach" size={22} color="#071434" style={{ transform: [{ rotate: "45deg" }] }} />
+            )}
           </TouchableOpacity>
 
-          {/* Text input */}
-          <View style={styles.inputContainer}>
+          {/* Input pill (Text + Emoji icon only) */}
+          <View style={styles.inputPill}>
             <TextInput
-              style={styles.input}
-              placeholder="Message…"
+              style={styles.textInput}
+              placeholder="type a message"
               placeholderTextColor="#6B7280"
               value={messageText}
-              onChangeText={setMessageText}
-              onKeyPress={({ nativeEvent }) => {
-                if (nativeEvent.key === "Enter") handleSend();
-              }}
-              blurOnSubmit={false}
+              onChangeText={handleTextChange}
               multiline
               maxLength={2000}
-              accessibilityLabel="Message input"
             />
 
-            {/* Attachment & camera inside input area */}
             <TouchableOpacity
-              onPress={handleImagePick}
-              style={styles.inputAttachBtn}
-              disabled={isUploading}
+              onPress={toggleEmojiBar}
+              style={styles.inlineIconBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Toggle emoji picker"
             >
-              <Ionicons name="attach" size={22} color="#9CA3AF" style={{ transform: [{ rotate: '45deg' }] }} />
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={handleCameraCapture}
-              style={styles.inputCameraBtn}
-              disabled={isUploading}
-            >
-              <Ionicons name="camera" size={20} color="#9CA3AF" />
+              <Ionicons name="happy-outline" size={22} color="#559EFD" />
             </TouchableOpacity>
           </View>
 
-          {/* Send button */}
+          {/* Outside right actions: Mic + Send */}
           <TouchableOpacity
-            style={[styles.sendBtn, (!messageText.trim() || isSending) && styles.sendBtnOff]}
-            onPress={handleSend}
-            disabled={!messageText.trim() || isSending || isUploading}
-            activeOpacity={0.8}
+            onPress={() => Alert.alert("Voice Notes", "Voice note recording is coming soon!")}
+            style={styles.outsideActionBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Record voice note"
           >
-            {isSending || isUploading
-              ? <ActivityIndicator color="#fff" size="small" />
-              : <Ionicons name="send" size={18} color="#fff" style={{ marginLeft: 2 }} />}
+            <Ionicons name="mic-outline" size={22} color="#FFFFFF" />
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            onPress={handleSend}
+            disabled={!messageText.trim() || isSending}
+            style={styles.outsideActionBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Send message"
+          >
+            {isSending ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <Ionicons name="paper-plane-outline" size={20} color="#FFFFFF" />
+            )}
           </TouchableOpacity>
         </View>
-        )}
       </KeyboardAvoidingView>
 
-      {/* ── Circle Menu Sheet ─────────────────────────────────────── */}
-      {showMenu && (
-        <>
-          <Pressable
-            style={StyleSheet.absoluteFillObject}
-            onPress={() => setShowMenu(false)}
+      {/* ── Fullscreen Image Preview Modal ── */}
+      <Modal visible={!!fullscreenImage} transparent animationType="fade">
+        <View style={styles.fullscreenModal}>
+          <TouchableOpacity
+            style={styles.fullscreenCloseBtn}
+            onPress={() => setFullscreenImage(null)}
           >
-            <View style={styles.menuBackdrop} />
-          </Pressable>
-
-          <View style={[styles.menuSheet, { backgroundColor: C.isDark ? '#1A1A2E' : '#FFFFFF', borderColor: C.borderDefault }]}>
-            <View style={[styles.menuHandle, { backgroundColor: C.isDark ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.15)' }]} />
-
-            {/* Circle info header */}
-            <View style={styles.menuCircleHeader}>
-              <View style={[styles.menuCircleAvatar, { borderColor: C.isDark ? 'rgba(198,34,41,0.3)' : 'rgba(198,34,41,0.2)' }]}>
-                {circle?.coverImage
-                  ? <Image source={{ uri: circle.coverImage }} style={styles.menuCircleAvatarImg} />
-                  : <Ionicons name="people-circle-outline" size={32} color={C.primary} />
-                }
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.menuCircleName, { color: C.textPrimary }]}>{circle?.name}</Text>
-                <Text style={[styles.menuCircleSub, { color: C.textMuted }]}>
-                  {circle?.currentMembers ?? 0} members · {circle?.type === "PRIVATE" ? "Private" : "Public"}
-                </Text>
-              </View>
-            </View>
-
-            <View style={[styles.menuDivider, { backgroundColor: C.borderSubtle }]} />
-
-            {/* Circle Details action */}
-            <TouchableOpacity
-              style={styles.menuAction}
-              onPress={() => {
-                setShowMenu(false);
-                router.push({ pathname: "/(tabs)/circle-detail", params: { circleId } } as any);
-              }}
-              activeOpacity={0.7}
-            >
-              <View style={[styles.menuActionIcon, { backgroundColor: C.bgPrimarySubtle }]}>
-                <Ionicons name="information-circle-outline" size={20} color={C.primary} />
-              </View>
-              <Text style={[styles.menuActionText, { color: C.textPrimary }]}>Circle Details</Text>
-              <Ionicons name="chevron-forward" size={16} color={C.iconSecondary} />
-            </TouchableOpacity>
-
-            <View style={[styles.menuDivider, { backgroundColor: C.borderSubtle }]} />
-
-            {/* Members section */}
-            <View style={styles.menuSectionHeader}>
-              <Ionicons name="people-outline" size={15} color={C.textMuted} />
-              <Text style={[styles.menuSectionTitle, { color: C.textMuted }]}>
-                Participants · {membersResult?.total ?? circle?.currentMembers ?? 0}
-              </Text>
-            </View>
-
-            <ScrollView
-              style={styles.membersList}
-              showsVerticalScrollIndicator={false}
-              keyboardShouldPersistTaps="handled"
-            >
-              {membersResult === undefined ? (
-                <View style={styles.membersLoading}>
-                  <ActivityIndicator size="small" color={C.primary} />
-                </View>
-              ) : (
-                membersResult.members.map((m: any) => {
-                  const name = m.profile?.name ?? m.profile?.username ?? "Unknown";
-                  const initial = name[0]?.toUpperCase() ?? "?";
-                  const roleInfo = ROLE_BADGE[m.role];
-                  return (
-                    <View key={m._id} style={[styles.memberRow, { borderBottomColor: C.borderSubtle }]}>
-                      <View style={[styles.memberAvatar, { backgroundColor: C.isDark ? '#1A1A2E' : '#F3F4F6' }]}>
-                        {m.profile?.avatar
-                          ? <Image source={{ uri: m.profile.avatar }} style={styles.memberAvatarImg} />
-                          : <Text style={[styles.memberAvatarInitial, { color: C.textPrimary }]}>{initial}</Text>
-                        }
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <Text style={[styles.memberName, { color: C.textPrimary }]} numberOfLines={1}>{name}</Text>
-                        {m.profile?.username && (
-                          <Text style={[styles.memberUsername, { color: C.textMuted }]}>@{m.profile.username}</Text>
-                        )}
-                      </View>
-                      {roleInfo && (
-                        <View style={[styles.memberRoleBadge, { backgroundColor: `${roleInfo.color}22`, borderColor: `${roleInfo.color}44` }]}>
-                          <Text style={[styles.memberRoleText, { color: roleInfo.color }]}>{roleInfo.label}</Text>
-                        </View>
-                      )}
-                    </View>
-                  );
-                })
-              )}
-            </ScrollView>
-
-            <View style={[styles.menuDivider, { backgroundColor: C.borderSubtle }]} />
-
-            {/* Leave circle */}
-            {circle?.membership?.role !== "CREATOR" ? (
-              <TouchableOpacity
-                style={styles.menuAction}
-                onPress={handleLeave}
-                activeOpacity={0.7}
-              >
-                <View style={[styles.menuActionIcon, { backgroundColor: 'rgba(239,68,68,0.1)' }]}>
-                  <Ionicons name="exit-outline" size={20} color="#EF4444" />
-                </View>
-                <Text style={[styles.menuActionText, { color: '#EF4444' }]}>Leave Circle</Text>
-              </TouchableOpacity>
-            ) : (
-              <View style={styles.menuAction}>
-                <View style={[styles.menuActionIcon, { backgroundColor: C.bgElevated }]}>
-                  <Ionicons name="shield-checkmark-outline" size={20} color={C.textMuted} />
-                </View>
-                <Text style={[styles.menuActionText, { color: C.textMuted }]}>You own this circle</Text>
-              </View>
-            )}
-
-            <View style={{ height: tabBarHeight + insets.bottom + 16 }} />
-          </View>
-        </>
-      )}
-
-      </MobileCard>
-
-      {/* ── Fullscreen Image Viewer ── */}
-      <Modal visible={!!fullscreenImage} transparent animationType="fade" onRequestClose={() => setFullscreenImage(null)}>
-        <View style={styles.imageModalOverlay}>
-          <TouchableOpacity style={styles.imageModalClose} onPress={() => setFullscreenImage(null)} activeOpacity={0.8}>
             <Ionicons name="close" size={28} color="#FFFFFF" />
           </TouchableOpacity>
           {fullscreenImage && (
             <Image
               source={{ uri: fullscreenImage }}
-              style={styles.imageModalFull}
+              style={styles.fullscreenImg}
               resizeMode="contain"
             />
           )}
@@ -966,474 +755,460 @@ export default function CircleChatScreen() {
 }
 
 // ── Styles ────────────────────────────────────────────────────────────────────
-const styles = StyleSheet.create<any>({
-  center: { flex: 1, alignItems: "center", justifyContent: "center" },
-
-  // MobileCard layout
-  cardContainer: {
+const styles = StyleSheet.create({
+  keyboardContainer: {
     flex: 1,
-    paddingHorizontal: 16,
-    paddingVertical: 16,
-    alignItems: "center",
   },
-  card: {
-    flex: 1,
-    overflow: "hidden",
+  chatBlueOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: "rgba(14, 41, 100, 0.52)", // Brand blue overlay allowing medical bg.png pattern to show clearly
   },
 
-  // Header — dark blue bar
-  header: {
+  // ── Sub-header ─────────────────────────────────────────────────────────────
+  subHeader: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 6,
+    justifyContent: "space-between",
+    paddingHorizontal: 16,
+    paddingTop: 6,
+    paddingBottom: 8,
+  },
+  subHeaderBackBtn: {
+    paddingVertical: 4,
+    paddingHorizontal: 4,
+  },
+  subHeaderPills: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  myCirclesPill: {
+    backgroundColor: "#559EFD", // Sky Blue active pill
+    paddingHorizontal: 14,
+    paddingVertical: 5,
+    borderRadius: 14,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  myCirclesPillText: {
+    color: "#FFFFFF",
+    fontSize: 11,
+    fontWeight: "700",
+  },
+  discoverCirclesPill: {
+    backgroundColor: "#D00C0C", // Red discover pill
+    paddingHorizontal: 14,
+    paddingVertical: 5,
+    borderRadius: 14,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  discoverCirclesPillText: {
+    color: "#FFFFFF",
+    fontSize: 11,
+    fontWeight: "700",
+  },
+
+  // ── Pinned Circle Info Banner ──────────────────────────────────────────────
+  circleBanner: {
+    marginHorizontal: 14,
+    marginTop: 4,
+    marginBottom: 8,
+    borderRadius: 14,
+    overflow: "hidden",
+    borderWidth: 1,
+    borderColor: "rgba(85, 158, 253, 0.45)",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.25,
+    shadowRadius: 3,
+    elevation: 3,
+  },
+  bannerGradient: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 12,
     paddingVertical: 10,
-    borderBottomWidth: 1,
-    gap: 4,
+    gap: 10,
   },
-  headerIconBtn: {
-    width: 38, height: 38, borderRadius: 19,
-    alignItems: "center", justifyContent: "center",
-  },
-  headerMain: {
-    flex: 1, flexDirection: "row", alignItems: "center", gap: 10,
-  },
-  headerAvatarWrap: { position: "relative" },
-  headerAvatar: {
-    width: 38, height: 38, borderRadius: 19,
+  bannerAvatarWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: "#FFFFFF",
+    alignItems: "center",
+    justifyContent: "center",
     overflow: "hidden",
   },
-  headerAvatarFallback: {
-    backgroundColor: 'rgba(198,34,41,0.15)',
-    borderWidth: 1.5, borderColor: 'rgba(198,34,41,0.3)',
-    alignItems: "center", justifyContent: "center",
+  bannerAvatarImg: {
+    width: "100%",
+    height: "100%",
   },
-  headerTitle: { fontSize: 16, fontWeight: "700", color: "#FFFFFF" },
-  headerSub: { fontSize: 11, color: "#9CA3AF", marginTop: 1 },
-
-  // Pinned banner
-  pinnedBar: {
-    flexDirection: "row", alignItems: "center",
-    paddingHorizontal: 12, paddingVertical: 8,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: 'rgba(245,158,11,0.2)',
+  bannerInfo: {
+    flex: 1,
+    justifyContent: "center",
+    gap: 2,
   },
-  pinnedText: { flex: 1, fontSize: 12, fontWeight: "500" },
+  bannerTitle: {
+    color: "#FFFFFF",
+    fontSize: 13.5,
+    fontWeight: "700",
+    letterSpacing: 0.2,
+  },
+  bannerMetaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "nowrap",
+    gap: 5,
+  },
+  bannerMetaItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 2.5,
+  },
+  bannerMetaText: {
+    color: "#CBD5E1",
+    fontSize: 9,
+  },
+  bannerCreatorText: {
+    color: "#FFFFFF",
+    fontSize: 9.5,
+    fontWeight: "600",
+    marginLeft: 2,
+    flexShrink: 1,
+  },
 
-  // Context banner — shown at top of consultation chats
+  // ── Ask / Referral Context Cards ───────────────────────────────────────────
   contextBanner: {
     flexDirection: "row",
     alignItems: "center",
-    marginHorizontal: 4,
-    marginBottom: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 10,
+    marginHorizontal: 14,
+    marginBottom: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 12,
+    backgroundColor: "rgba(13, 46, 132, 0.72)",
     borderWidth: 1,
+    borderColor: "rgba(85, 158, 253, 0.45)",
     gap: 10,
   },
-  contextIcon: {
+  referralContextBanner: {
+    backgroundColor: "rgba(120, 53, 15, 0.38)",
+    borderColor: "rgba(245, 158, 11, 0.48)",
+  },
+  contextThumbWrap: {
     width: 34,
     height: 34,
-    borderRadius: 17,
+    borderRadius: 8,
+    backgroundColor: "rgba(85, 158, 253, 0.16)",
     alignItems: "center",
     justifyContent: "center",
-    flexShrink: 0,
+    overflow: "hidden",
+  },
+  referralIconWrap: {
+    backgroundColor: "rgba(245, 158, 11, 0.18)",
+  },
+  contextThumbImg: {
+    width: "100%",
+    height: "100%",
   },
   contextInfo: {
     flex: 1,
-    gap: 2,
+    gap: 1.5,
   },
   contextLabel: {
-    fontSize: 11,
-    fontWeight: "600",
+    color: "#93C5FD",
+    fontSize: 9.5,
+    fontWeight: "700",
+    letterSpacing: 0.4,
+  },
+  referralContextLabel: {
+    color: "#FCD34D",
   },
   contextTitle: {
-    fontSize: 13,
-    fontWeight: "700",
-  },
-
-  // Chat area — WhatsApp background
-  chatArea: {
-    flex: 1,
-    position: "relative",
-  },
-  patternOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    // Subtle pattern effect via border trick
-    borderWidth: 0,
-  },
-
-  // List
-  listContent: {
-    paddingHorizontal: 8,
-    paddingTop: 12,
-    paddingBottom: 12,
-  },
-
-  // Date divider — WhatsApp-style centered pill
-  dateDivider: {
-    alignItems: "center",
-    marginVertical: 14,
-  },
-  divPill: {
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 8,
-  },
-  divLabel: {
-    fontSize: 11,
+    color: "#FFFFFF",
+    fontSize: 12.5,
     fontWeight: "600",
   },
 
-  // Empty
-  empty: { flex: 1, paddingVertical: 80, alignItems: "center", gap: 12 },
-  emptyCircle: {
-    width: 80, height: 80, borderRadius: 40,
-    alignItems: "center", justifyContent: "center",
+  // ── Empty / Loading Stream ─────────────────────────────────────────────────
+  streamEmptyState: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 24,
+    gap: 8,
   },
-  emptyTitle: { fontSize: 17, fontWeight: "700" },
-  emptySub: { fontSize: 13 },
+  streamEmptyText: {
+    color: "#93C5FD",
+    fontSize: 12.5,
+    textAlign: "center",
+  },
 
-  // Message row
-  msgRow: {
+  // ── Date Divider ───────────────────────────────────────────────────────────
+  dateDividerWrap: {
+    alignItems: "center",
+    marginVertical: 6,
+  },
+  dateDividerPill: {
+    backgroundColor: "#2155AC",
+    paddingHorizontal: 16,
+    paddingVertical: 4,
+    borderRadius: 12,
+  },
+  dateDividerText: {
+    color: "#E0E7FF",
+    fontSize: 10.5,
+    fontWeight: "600",
+  },
+
+  // ── Message Stream ─────────────────────────────────────────────────────────
+  messagesListContent: {
+    paddingHorizontal: 14,
+    paddingBottom: 10,
+    gap: 10,
+  },
+  bubbleWrapper: {
     flexDirection: "row",
-    alignItems: "flex-end",
-    paddingHorizontal: 4,
-  },
-  msgRowOwn: { flexDirection: "row-reverse" },
-
-  // Avatar column
-  avatarCol: { width: 32, alignItems: "center", justifyContent: "flex-end", marginRight: 4, marginBottom: 2 },
-  avatar: { width: 30, height: 30, borderRadius: 15 },
-  avatarFallback: { alignItems: "center", justifyContent: "center" },
-  avatarInitial: { fontSize: 12, fontWeight: "800", color: "#fff" },
-
-  // Message body
-  msgBody: { flex: 1, alignItems: "flex-start", maxWidth: "80%" },
-  msgBodyOwn: { alignItems: "flex-end" },
-
-  // Name + role row
-  nameRow: {
-    flexDirection: "row", alignItems: "center", gap: 5,
-    marginBottom: 2, marginLeft: 4,
-  },
-  senderName: { fontSize: 12, fontWeight: "700" },
-  roleBadge: {
-    paddingHorizontal: 5, paddingVertical: 1,
-    borderRadius: 4, borderWidth: 1,
-  },
-  roleLabel: { fontSize: 8, fontWeight: "800", letterSpacing: 0.3 },
-
-  // Reply preview
-  replyPreview: {
-    flexDirection: "row",
-    borderRadius: 8,
-    overflow: "hidden",
-    marginBottom: 3,
+    alignItems: "flex-start",
+    gap: 8,
+    marginVertical: 4,
     maxWidth: "100%",
   },
-  replyStripe: { width: 3, borderRadius: 0 },
-  replyFrom: { fontSize: 11, fontWeight: "700", paddingHorizontal: 8, paddingTop: 4 },
-  replyContent: { fontSize: 11, paddingHorizontal: 8, paddingBottom: 4 },
-
-  // Bubble — WhatsApp style
-  bubble: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    paddingBottom: 4,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.08,
-    shadowRadius: 2,
-    elevation: 1,
-    minWidth: 80,
+  bubbleWrapperLeft: {
+    justifyContent: "flex-start",
   },
-  bubbleImage: {
+  bubbleWrapperRight: {
+    justifyContent: "flex-end",
+  },
+
+  avatarLeftWrap: {
+    width: 30,
+    height: 30,
+    marginTop: 2,
+  },
+  avatarRightWrap: {
+    width: 30,
+    height: 30,
+    marginTop: 2,
+  },
+  msgAvatar: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+  },
+  avatarFallback: {
+    backgroundColor: "#1E293B",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  avatarFallbackDoctor: {
+    backgroundColor: "#0B3B8F",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  bubbleContentArea: {
+    maxWidth: SCREEN_WIDTH * 0.76,
+  },
+  bubbleContentAreaRight: {
+    alignItems: "flex-end",
+  },
+  bubbleHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginBottom: 3,
+  },
+  bubbleHeaderRowRight: {
+    justifyContent: "flex-end",
+  },
+  senderNameText: {
+    color: "#8A9BB8",
+    fontSize: 10.5,
+    fontWeight: "600",
+  },
+  timestampText: {
+    color: "#8A9BB8",
+    fontSize: 10.5,
+  },
+
+  // Bubbles
+  bubbleBox: {
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  bubbleBoxIncoming: {
+    backgroundColor: "#090A45", // Midnight navy incoming bubble
+    borderWidth: 1,
+    borderColor: "rgba(85, 158, 253, 0.15)",
+  },
+  bubbleBoxOutgoing: {
+    backgroundColor: "#1F63BC", // Vibrant royal blue outgoing bubble
+  },
+  bubbleBoxImage: {
     padding: 3,
-    paddingBottom: 4,
+    borderRadius: 12,
   },
-
-  // Image message
-  msgImage: {
-    width: SCREEN_WIDTH * 0.45,
-    height: SCREEN_WIDTH * 0.45 * 0.75,
-    borderRadius: 6,
-    marginBottom: 2,
-    maxWidth: 220,
-    maxHeight: 165,
+  messageText: {
+    color: "#FFFFFF",
+    fontSize: 12,
+    lineHeight: 16.5,
   },
-
-  // Message text
-  msgText: { fontSize: 14, lineHeight: 20 },
-
-  // Meta (time + ticks) — WhatsApp-style bottom-right inside bubble
-  metaRow: {
-    flexDirection: "row", alignItems: "center", justifyContent: "flex-end",
-    marginTop: 2, gap: 2,
+  messageImage: {
+    width: 200,
+    height: 150,
+    borderRadius: 10,
   },
-  metaRowImage: {
-    position: "absolute",
-    bottom: 8,
-    right: 10,
-    backgroundColor: "rgba(0,0,0,0.5)",
-    borderRadius: 8,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-  },
-  editedLabel: { fontSize: 10, fontStyle: "italic" },
-  timeLabel: { fontSize: 10 },
 
   // Reactions
   reactionsRow: {
-    flexDirection: "row", flexWrap: "wrap",
-    gap: 4, marginTop: 3, marginLeft: 4,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    marginTop: 5,
   },
-  reactionsRowOwn: { justifyContent: "flex-end", marginLeft: 0, marginRight: 4 },
-  reactionChip: {
-    flexDirection: "row", alignItems: "center", gap: 2,
-    paddingHorizontal: 6, paddingVertical: 2,
-    borderRadius: 10,
-    borderWidth: 1,
+  reactionsRowRight: {
+    justifyContent: "flex-end",
   },
-  reactionEmoji: { fontSize: 13 },
-  reactionCount: { fontSize: 10, fontWeight: "700" },
+  reactionPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 2,
+    backgroundColor: "rgba(255, 255, 255, 0.12)",
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 8,
+  },
+  reactionPillActive: {
+    backgroundColor: "rgba(85, 158, 253, 0.35)",
+  },
+  reactionEmoji: {
+    fontSize: 10,
+  },
+  reactionCount: {
+    color: "#FFFFFF",
+    fontSize: 9,
+    fontWeight: "600",
+  },
 
-  // Emoji bar
+  // ── Typing Indicator ───────────────────────────────────────────────────────
+  typingIndicatorRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 16,
+    marginBottom: 8,
+  },
+  typingCapsule: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: "#0C1B44",
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 12,
+  },
+  typingDotCircle: {
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
+    backgroundColor: "#FFFFFF",
+  },
+  typingText: {
+    color: "#94A3B8",
+    fontSize: 11,
+  },
+
+  // ── Emoji Bar ──────────────────────────────────────────────────────────────
   emojiBar: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: "rgba(7, 20, 52, 0.95)",
+    borderTopWidth: 1,
+    borderTopColor: "rgba(85, 158, 253, 0.2)",
   },
   emojiBarInner: {
-    flexDirection: "row", height: 52,
-    alignItems: "center", paddingHorizontal: 8, gap: 2,
-  },
-  emojiBtn: { flex: 1, alignItems: "center", justifyContent: "center", height: 44 },
-  emojiBtnText: { fontSize: 22 },
-
-  // Input row — WhatsApp-style
-  inputRow: {
-    flexDirection: "row", alignItems: "flex-end", gap: 8,
-    paddingHorizontal: 8, paddingTop: 8,
-  },
-  adminOnlyNotice: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
+    justifyContent: "space-around",
+    paddingVertical: 8,
+    paddingHorizontal: 12,
   },
-  adminOnlyText: {
-    fontSize: 13,
-    fontWeight: "500",
+  emojiBtn: {
+    padding: 6,
   },
-  inputIconBtn: {
-    width: 36, height: 36, borderRadius: 18,
-    alignItems: "center", justifyContent: "center", marginBottom: 4,
+  emojiBtnText: {
+    fontSize: 20,
   },
-  inputContainer: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "flex-end",
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
-    paddingRight: 4,
-  },
-  input: {
-    flex: 1, maxHeight: 100,
-    paddingHorizontal: 14, paddingVertical: 9,
-    fontSize: 14, color: '#FFFFFF', lineHeight: 20,
-  },
-  inputAttachBtn: {
-    width: 34, height: 34, borderRadius: 17,
-    alignItems: "center", justifyContent: "center",
-  },
-  inputCameraBtn: {
-    width: 34, height: 34, borderRadius: 17,
-    alignItems: "center", justifyContent: "center", marginRight: 2,
-  },
-  sendBtn: {
-    width: 42, height: 42, borderRadius: 21,
-    backgroundColor: '#C62229',
-    alignItems: "center", justifyContent: "center",
-    marginBottom: 2,
-  },
-  sendBtnOff: { opacity: 0.4 },
 
-  // ── Circle menu sheet ─────────────────────────────────────────────────────
-  menuBackdrop: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: "rgba(0,0,0,0.55)",
+  // ── Bottom Docked Bar ──────────────────────────────────────────────────────
+  bottomBarContainer: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingTop: 4,
   },
-  menuSheet: {
-    position: "absolute",
-    bottom: 0,
-    left: 0,
-    right: 0,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    borderTopWidth: 1,
-    borderLeftWidth: 1,
-    borderRightWidth: 1,
-    paddingTop: 12,
+  attachBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: "#559EFD", // Sky blue circular attachment button
+    alignItems: "center",
+    justifyContent: "center",
     shadowColor: "#000",
-    shadowOffset: { width: 0, height: -4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 12,
-    elevation: 20,
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.2,
+    shadowRadius: 2,
+    elevation: 3,
   },
-  menuHandle: {
-    width: 40, height: 4, borderRadius: 2,
-    alignSelf: "center",
-    marginBottom: 16,
-  },
-  menuCircleHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 14,
-    paddingHorizontal: 20,
-    paddingBottom: 16,
-  },
-  menuCircleAvatar: {
-    width: 52, height: 52, borderRadius: 26,
-    borderWidth: 1.5,
-    alignItems: "center", justifyContent: "center",
-    overflow: "hidden",
-  },
-  menuCircleAvatarImg: { width: "100%", height: "100%" },
-  menuCircleName: { fontSize: 16, fontWeight: "700" },
-  menuCircleSub: { fontSize: 12, marginTop: 2 },
-  menuDivider: {
-    height: StyleSheet.hairlineWidth,
-    marginHorizontal: 16,
-  },
-  menuAction: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 14,
-    paddingHorizontal: 20,
-    paddingVertical: 14,
-  },
-  menuActionIcon: {
-    width: 38, height: 38, borderRadius: 19,
-    alignItems: "center", justifyContent: "center",
-  },
-  menuActionText: { flex: 1, fontSize: 15, fontWeight: "600" },
-
-  menuSectionHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 20,
-    paddingTop: 14,
-    paddingBottom: 8,
-  },
-  menuSectionTitle: {
-    fontSize: 12, fontWeight: "700",
-    textTransform: "uppercase",
-    letterSpacing: 0.6,
-  },
-  membersList: { maxHeight: 220 },
-  membersLoading: { paddingVertical: 20, alignItems: "center" },
-  memberRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    paddingHorizontal: 20,
-    paddingVertical: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  memberAvatar: {
-    width: 38, height: 38, borderRadius: 19,
-    alignItems: "center", justifyContent: "center",
-    overflow: "hidden",
-  },
-  memberAvatarImg: { width: "100%", height: "100%" },
-  memberAvatarInitial: { fontSize: 15, fontWeight: "800" },
-  memberName: { fontSize: 14, fontWeight: "600" },
-  memberUsername: { fontSize: 11, marginTop: 1 },
-  memberRoleBadge: {
-    paddingHorizontal: 7, paddingVertical: 2,
-    borderRadius: 6, borderWidth: 1,
-  },
-  memberRoleText: { fontSize: 10, fontWeight: "800", letterSpacing: 0.3 },
-
-  // ── Fullscreen image modal ──
-  imageModalOverlay: {
+  inputPill: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.95)",
+    height: 42,
+    backgroundColor: "#09173A", // Dark navy input pill
+    borderRadius: 21,
+    borderWidth: 1,
+    borderColor: "rgba(85, 158, 253, 0.28)",
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 14,
+  },
+  textInput: {
+    flex: 1,
+    color: "#FFFFFF",
+    fontSize: 12.5,
+    paddingVertical: 0,
+    marginRight: 6,
+  },
+  inlineIconBtn: {
+    paddingHorizontal: 2,
+    paddingVertical: 4,
     alignItems: "center",
     justifyContent: "center",
   },
-  imageModalClose: {
+  outsideActionBtn: {
+    paddingHorizontal: 4,
+    paddingVertical: 6,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  // Fullscreen modal
+  fullscreenModal: {
+    flex: 1,
+    backgroundColor: "rgba(0, 0, 0, 0.95)",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  fullscreenCloseBtn: {
     position: "absolute",
     top: 50,
     right: 20,
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: "rgba(255,255,255,0.15)",
-    alignItems: "center",
-    justifyContent: "center",
     zIndex: 10,
+    padding: 8,
   },
-  imageModalFull: {
-    width: "92%",
-    height: "75%",
-  },
-
-  // ── Content link card (announcement auto-posts) ──
-  contentLinkCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    paddingVertical: 4,
-    paddingRight: 4,
-  },
-  contentLinkIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 8,
-    backgroundColor: "rgba(198,34,41,0.8)",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  contentLinkInfo: {
-    flex: 1,
-    gap: 2,
-  },
-  contentLinkType: {
-    fontSize: 10,
-    fontWeight: "700",
-    color: "rgba(255,255,255,0.7)",
-  },
-  contentLinkTitle: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: "#FFFFFF",
-    lineHeight: 18,
-  },
-  contentLinkCta: {
-    fontSize: 10,
-    fontWeight: "600",
-    color: "rgba(255,255,255,0.5)",
-    marginTop: 2,
-  },
-
-  // ── Write Announcement button ──
-  writeAnnouncementBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    paddingVertical: 10,
-    marginHorizontal: 12,
-    marginBottom: 4,
-    borderRadius: 8,
-  },
-  writeAnnouncementText: {
-    fontSize: 13,
-    fontWeight: "700",
+  fullscreenImg: {
+    width: "100%",
+    height: "85%",
   },
 });

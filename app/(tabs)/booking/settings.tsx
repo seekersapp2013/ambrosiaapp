@@ -15,6 +15,7 @@ import {
   TouchableOpacity,
   StyleSheet,
   ScrollView,
+  ActivityIndicator,
 } from "react-native";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -29,6 +30,7 @@ import { MobileCard } from "@/components/MobileCard";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import { BookingSettingsForm } from "@/components/booking/BookingSettingsForm";
 import { DynamicKYCForm } from "@/components/ui/DynamicKYCForm";
+import { PrimaryButton } from "@/components/ui/Button";
 import { useKYCConfig } from "@/hooks/useKYCConfig";
 import { useMutation } from "convex/react";
 

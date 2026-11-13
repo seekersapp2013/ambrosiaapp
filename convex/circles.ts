@@ -22,6 +22,11 @@ export const createCircle = mutation({
     maxMembers: v.optional(v.number()),
     tags: v.optional(v.array(v.string())),
     postingPermission: v.optional(v.string()), // "EVERYONE" | "ADMINS_ONLY"
+    category: v.optional(v.string()),
+    categoryIds: v.optional(v.array(v.id("categories"))),
+    categories: v.optional(v.array(v.string())),
+    subtitle: v.optional(v.string()),
+    featuresOffered: v.optional(v.array(v.string())),
   },
   handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
@@ -32,6 +37,10 @@ export const createCircle = mutation({
     // Validate inputs
     if (!args.name.trim()) {
       throw new Error("Circle name is required");
+    }
+
+    if (args.subtitle && args.subtitle.length > 60) {
+      throw new Error("Subtitle cannot exceed 60 characters");
     }
 
     if (args.type !== "PUBLIC" && args.type !== "PRIVATE") {
@@ -63,6 +72,11 @@ export const createCircle = mutation({
     const now = Date.now();
     const inviteCode = args.type === "PRIVATE" ? generateInviteCode() : undefined;
 
+    // Resolved single category for backward compatibility
+    const fallbackCategory =
+      args.category?.trim() ||
+      (args.categories && args.categories[0] ? args.categories[0].trim() : undefined);
+
     // Create circle
     const circleId = await ctx.db.insert("circles", {
       name: args.name.trim(),
@@ -73,6 +87,11 @@ export const createCircle = mutation({
       price: args.price,
       priceCurrency: args.priceCurrency,
       coverImage: args.coverImage,
+      category: fallbackCategory,
+      categoryIds: args.categoryIds,
+      categories: args.categories,
+      subtitle: args.subtitle?.trim(),
+      featuresOffered: args.featuresOffered || [],
       inviteCode,
       maxMembers: args.maxMembers,
       currentMembers: 1, // Creator is the first member
@@ -209,19 +228,136 @@ export const getCircleById = query({
       .withIndex("by_userId", (q) => q.eq("userId", circle.creatorId))
       .first();
 
+    // Get creator's provider credentials and qualifications if available
+    const subscriber = await ctx.db
+      .query("bookingSubscribers")
+      .withIndex("by_user", (q) => q.eq("userId", circle.creatorId))
+      .first();
+
+    const verifiedQuals = await ctx.db
+      .query("providerQualifications")
+      .withIndex("by_userId", (q) => q.eq("userId", circle.creatorId))
+      .filter((q) => q.eq(q.field("isVerified"), true))
+      .collect();
+
+    const qualificationsList = verifiedQuals.map((q) => q.name);
+
+    // Resolve cover image storage ID → public URL (safely handle direct HTTP URLs)
+    const coverImageUrl = circle.coverImage
+      ? circle.coverImage.startsWith("http")
+        ? circle.coverImage
+        : await ctx.storage.getUrl(circle.coverImage)
+      : null;
+
+    // Resolve creator avatar storage ID → public URL
+    const avatarUrl = creatorProfile?.avatar
+      ? creatorProfile.avatar.startsWith("http")
+        ? creatorProfile.avatar
+        : await ctx.storage.getUrl(creatorProfile.avatar)
+      : null;
+
+    // Resolve consultation triggering content (Ask feature)
+    let consultationContent: {
+      type: "article" | "reel" | "course";
+      id: string;
+      title: string;
+      coverImage: string | null;
+    } | null = null;
+    if (circle.isConsultationCircle && circle.consultationContentId) {
+      try {
+        const cType = circle.consultationContentType || "article";
+        if (cType === "article") {
+          const doc = await ctx.db.get(circle.consultationContentId as any) as any;
+          if (doc) {
+            const img = doc.coverImage
+              ? (doc.coverImage.startsWith("http") ? doc.coverImage : await ctx.storage.getUrl(doc.coverImage).catch(() => null))
+              : null;
+            consultationContent = {
+              type: "article",
+              id: doc._id,
+              title: doc.title || "Article",
+              coverImage: img,
+            };
+          }
+        } else if (cType === "reel") {
+          const doc = await ctx.db.get(circle.consultationContentId as any) as any;
+          if (doc) {
+            const rawThumb = doc.thumbnailUrl || doc.coverImage;
+            const img = rawThumb
+              ? (rawThumb.startsWith("http") ? rawThumb : await ctx.storage.getUrl(rawThumb).catch(() => null))
+              : null;
+            consultationContent = {
+              type: "reel",
+              id: doc._id,
+              title: doc.caption || doc.title || "Pulse Video",
+              coverImage: img,
+            };
+          }
+        } else if (cType === "course") {
+          const doc = await ctx.db.get(circle.consultationContentId as any) as any;
+          if (doc) {
+            const img = doc.coverImage
+              ? (doc.coverImage.startsWith("http") ? doc.coverImage : await ctx.storage.getUrl(doc.coverImage).catch(() => null))
+              : null;
+            consultationContent = {
+              type: "course",
+              id: doc._id,
+              title: doc.title || "Course",
+              coverImage: img,
+            };
+          }
+        }
+      } catch {
+        // Ignore invalid content ID
+      }
+    }
+
+    // Resolve referral context (Referral 3-way Care Circle)
+    let referralInfo: {
+      id: string;
+      title: string;
+      status: string;
+      healthNote?: string;
+    } | null = null;
+    if (circle.isReferralCircle && circle.referralId) {
+      try {
+        const refDoc = await ctx.db.get(circle.referralId);
+        if (refDoc) {
+          referralInfo = {
+            id: refDoc._id,
+            title: refDoc.title,
+            status: refDoc.status,
+            healthNote: refDoc.healthNote,
+          };
+        }
+      } catch {
+        // Ignore invalid referral ID
+      }
+    }
+
     return {
       ...circle,
+      coverImage: coverImageUrl ?? circle.coverImage,
+      coverImageUrl: coverImageUrl ?? undefined,
       creator: {
         id: circle.creatorId,
         name: creatorProfile?.name,
         username: creatorProfile?.username,
-        avatar: creatorProfile?.avatar,
+        avatar: avatarUrl ?? creatorProfile?.avatar,
+        jobTitle: subscriber?.jobTitle || null,
+        specialization: subscriber?.specialization || null,
+        qualifications: qualificationsList,
+        credentialsFormatted: qualificationsList.length > 0
+          ? `${subscriber?.jobTitle ? subscriber.jobTitle + " · " : ""}${qualificationsList.join(", ")}`
+          : subscriber?.jobTitle || null,
       },
       membership,
       isMember: !!membership,
-      // Referral circle context — exposed so referral-detail and circle screens can deep-link
+      // Consultation & Referral context for circle-chat header cards
+      consultationContent,
       isReferralCircle: circle.isReferralCircle ?? false,
       referralId: circle.referralId ?? null,
+      referralInfo,
       canPost: membership && (
         circle.postingPermission === "EVERYONE" || 
         membership.role === "CREATOR" || 
@@ -232,12 +368,33 @@ export const getCircleById = query({
   },
 });
 
+// Check if current user is a member of a circle
+export const isCircleMember = query({
+  args: { circleId: v.id("circles") },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) return false;
+
+    const membership = await ctx.db
+      .query("circleMembers")
+      .withIndex("by_circle_user", (q) =>
+        q.eq("circleId", args.circleId).eq("userId", userId)
+      )
+      .filter((q) => q.eq(q.field("isActive"), true))
+      .first();
+
+    return Boolean(membership);
+  },
+});
+
 // Browse public circles
 export const getPublicCircles = query({
   args: {
     limit: v.optional(v.number()),
     offset: v.optional(v.number()),
     tags: v.optional(v.array(v.string())),
+    category: v.optional(v.string()),
+    categories: v.optional(v.array(v.string())),
     accessType: v.optional(v.string()), // "FREE" | "PAID"
     searchTerm: v.optional(v.string()),
   },
@@ -264,7 +421,36 @@ export const getPublicCircles = query({
       !circle.parentCircleId
     );
 
-    // Apply filters
+    // Apply categories filter (supports multi-category array or single category string)
+    const targetCategories: string[] = [];
+    if (args.categories && args.categories.length > 0) {
+      targetCategories.push(...args.categories);
+    } else if (args.category && args.category !== "ALL") {
+      targetCategories.push(args.category);
+    }
+
+    if (targetCategories.length > 0) {
+      const normalizedTargets = targetCategories.map((c) =>
+        c.toUpperCase().replace(/[\s_-]+/g, "")
+      );
+
+      allCircles = allCircles.filter((circle) => {
+        // 1. Check legacy single category
+        if (circle.category) {
+          const cCat = circle.category.toUpperCase().replace(/[\s_-]+/g, "");
+          if (normalizedTargets.includes(cCat)) return true;
+        }
+        // 2. Check multi-category array
+        if (circle.categories && Array.isArray(circle.categories)) {
+          return circle.categories.some((catName: string) => {
+            const nCat = catName.toUpperCase().replace(/[\s_-]+/g, "");
+            return normalizedTargets.includes(nCat);
+          });
+        }
+        return false;
+      });
+    }
+
     if (args.accessType) {
       allCircles = allCircles.filter(circle => circle.accessType === args.accessType);
     }
@@ -280,6 +466,8 @@ export const getPublicCircles = query({
       allCircles = allCircles.filter(circle =>
         circle.name.toLowerCase().includes(searchLower) ||
         circle.description.toLowerCase().includes(searchLower) ||
+        circle.subtitle?.toLowerCase().includes(searchLower) ||
+        circle.category?.toLowerCase().includes(searchLower) ||
         circle.tags?.some(tag => tag.toLowerCase().includes(searchLower))
       );
     }
@@ -306,9 +494,16 @@ export const getPublicCircles = query({
           .withIndex("by_userId", (q) => q.eq("userId", circle.creatorId))
           .first();
 
+        const subscriber = await ctx.db
+          .query("bookingSubscribers")
+          .withIndex("by_user", (q) => q.eq("userId", circle.creatorId))
+          .first();
+
         // Resolve cover image storage ID → public URL
         const coverImageUrl = circle.coverImage
-          ? await ctx.storage.getUrl(circle.coverImage)
+          ? circle.coverImage.startsWith("http")
+            ? circle.coverImage
+            : await ctx.storage.getUrl(circle.coverImage)
           : null;
 
         // Resolve creator avatar storage ID → public URL
@@ -324,6 +519,8 @@ export const getPublicCircles = query({
             name: creatorProfile?.name,
             username: creatorProfile?.username,
             avatar: avatarUrl ?? creatorProfile?.avatar,
+            jobTitle: subscriber?.jobTitle ?? null,
+            specialization: subscriber?.specialization ?? null,
           },
           availableSpots: circle.maxMembers 
             ? circle.maxMembers - circle.currentMembers 
@@ -341,9 +538,60 @@ export const getPublicCircles = query({
   },
 });
 
+// Get public active circles that a specific user/provider is a member of
+export const getCirclesByUserId = query({
+  args: {
+    userId: v.id("users"),
+  },
+  handler: async (ctx, args) => {
+    const memberships = await ctx.db
+      .query("circleMembers")
+      .withIndex("by_user", (q) => q.eq("userId", args.userId))
+      .filter((q) => q.eq(q.field("isActive"), true))
+      .collect();
+
+    const circles = await Promise.all(
+      memberships.map(async (membership) => {
+        const circle = await ctx.db.get(membership.circleId);
+        if (!circle) return null;
+        if (!circle.isActive) return null;
+        if (circle.parentCircleId) return null;
+        if (circle.isConsultationCircle || circle.isReferralCircle) return null;
+
+        const coverImageUrl = circle.coverImage
+          ? circle.coverImage.startsWith("http")
+            ? circle.coverImage
+            : await ctx.storage.getUrl(circle.coverImage)
+          : null;
+
+        return {
+          _id: circle._id,
+          name: circle.name,
+          subtitle: circle.subtitle,
+          description: circle.description,
+          category: circle.category,
+          categories: circle.categories,
+          currentMembers: circle.currentMembers,
+          type: circle.type,
+          accessType: circle.accessType,
+          coverImageUrl,
+          role: membership.role,
+        };
+      })
+    );
+
+    return circles.filter((c): c is NonNullable<typeof c> => c !== null);
+  },
+});
+
 // Get user's circles (circles they're a member of)
 export const getMyCircles = query({
-  handler: async (ctx) => {
+  args: {
+    searchTerm: v.optional(v.string()),
+    category: v.optional(v.string()),
+    categories: v.optional(v.array(v.string())),
+  },
+  handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
     if (!userId) {
       return [];
@@ -377,14 +625,23 @@ export const getMyCircles = query({
           .withIndex("by_userId", (q) => q.eq("userId", circle.creatorId))
           .first();
 
-        // Resolve cover image storage ID → public URL
+        const subscriber = await ctx.db
+          .query("bookingSubscribers")
+          .withIndex("by_user", (q) => q.eq("userId", circle.creatorId))
+          .first();
+
+        // Resolve cover image storage ID → public URL (safely handle direct HTTP URLs)
         const coverImageUrl = circle.coverImage
-          ? await ctx.storage.getUrl(circle.coverImage)
+          ? circle.coverImage.startsWith("http")
+            ? circle.coverImage
+            : await ctx.storage.getUrl(circle.coverImage)
           : null;
 
         // Resolve creator avatar storage ID → public URL
         const avatarUrl = creatorProfile?.avatar
-          ? await ctx.storage.getUrl(creatorProfile.avatar)
+          ? creatorProfile.avatar.startsWith("http")
+            ? creatorProfile.avatar
+            : await ctx.storage.getUrl(creatorProfile.avatar)
           : null;
 
         // Get unread message count
@@ -402,6 +659,8 @@ export const getMyCircles = query({
             name: creatorProfile?.name,
             username: creatorProfile?.username,
             avatar: avatarUrl ?? creatorProfile?.avatar,
+            jobTitle: subscriber?.jobTitle ?? null,
+            specialization: subscriber?.specialization ?? null,
           },
           membership,
           lastMessage,
@@ -424,8 +683,190 @@ export const getMyCircles = query({
       })
     );
 
+    let resultList = circles.filter(Boolean);
+
+    // Apply categories filter
+    const targetCategories: string[] = [];
+    if (args?.categories && args.categories.length > 0) {
+      targetCategories.push(...args.categories);
+    } else if (args?.category && args.category !== "ALL") {
+      targetCategories.push(args.category);
+    }
+
+    if (targetCategories.length > 0) {
+      const normalizedTargets = targetCategories.map((c) =>
+        c.toUpperCase().replace(/[\s_-]+/g, "")
+      );
+      resultList = resultList.filter((circle: any) => {
+        if (circle.category) {
+          const cCat = circle.category.toUpperCase().replace(/[\s_-]+/g, "");
+          if (normalizedTargets.includes(cCat)) return true;
+        }
+        if (circle.categories && Array.isArray(circle.categories)) {
+          return circle.categories.some((catName: string) => {
+            const nCat = catName.toUpperCase().replace(/[\s_-]+/g, "");
+            return normalizedTargets.includes(nCat);
+          });
+        }
+        return false;
+      });
+    }
+
+    // Apply optional searchTerm filtering
+    if (args?.searchTerm && args.searchTerm.trim()) {
+      const term = args.searchTerm.trim().toLowerCase();
+      resultList = resultList.filter((circle: any) => {
+        const nameMatch = circle.name?.toLowerCase().includes(term);
+        const descMatch = circle.description?.toLowerCase().includes(term);
+        const subtitleMatch = circle.subtitle?.toLowerCase().includes(term);
+        const tagMatch = circle.tags?.some((t: string) => t.toLowerCase().includes(term));
+        return nameMatch || descMatch || subtitleMatch || tagMatch;
+      });
+    }
+
     // Sort: most recent activity first (last message, or joinedAt as fallback)
-    const sorted = circles.filter(Boolean).sort((a: any, b: any) => {
+    const sorted = resultList.sort((a: any, b: any) => {
+      const aTime = a.lastMessage?.createdAt ?? a.membership?.joinedAt ?? a.createdAt ?? 0;
+      const bTime = b.lastMessage?.createdAt ?? b.membership?.joinedAt ?? b.createdAt ?? 0;
+      return bTime - aTime;
+    });
+
+    return sorted;
+  },
+});
+
+// Search user's circles (circles they're a member of) with a query term
+export const searchMyCircles = query({
+  args: {
+    searchTerm: v.optional(v.string()),
+    category: v.optional(v.string()),
+    categories: v.optional(v.array(v.string())),
+  },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) {
+      return [];
+    }
+
+    const memberships = await ctx.db
+      .query("circleMembers")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .filter((q) => q.eq(q.field("isActive"), true))
+      .collect();
+
+    const circles = await Promise.all(
+      memberships.map(async (membership) => {
+        const circle = await ctx.db.get(membership.circleId);
+        if (!circle) return null;
+
+        const isSpecialCircle =
+          circle.isConsultationCircle === true ||
+          circle.isReferralCircle === true;
+        if (!circle.isActive && !isSpecialCircle) return null;
+
+        if (circle.parentCircleId) return null;
+
+        const creatorProfile = await ctx.db
+          .query("profiles")
+          .withIndex("by_userId", (q) => q.eq("userId", circle.creatorId))
+          .first();
+
+        const subscriber = await ctx.db
+          .query("bookingSubscribers")
+          .withIndex("by_user", (q) => q.eq("userId", circle.creatorId))
+          .first();
+
+        // Resolve cover image storage ID → public URL (safely handle direct HTTP URLs)
+        const coverImageUrl = circle.coverImage
+          ? circle.coverImage.startsWith("http")
+            ? circle.coverImage
+            : await ctx.storage.getUrl(circle.coverImage)
+          : null;
+
+        // Resolve creator avatar storage ID → public URL
+        const avatarUrl = creatorProfile?.avatar
+          ? creatorProfile.avatar.startsWith("http")
+            ? creatorProfile.avatar
+            : await ctx.storage.getUrl(creatorProfile.avatar)
+          : null;
+
+        const lastMessage = await ctx.db
+          .query("circleMessages")
+          .withIndex("by_circle_created", (q) => q.eq("circleId", circle._id))
+          .order("desc")
+          .first();
+
+        return {
+          ...circle,
+          coverImage: coverImageUrl ?? undefined,
+          creator: {
+            id: circle.creatorId,
+            name: creatorProfile?.name,
+            username: creatorProfile?.username,
+            avatar: avatarUrl ?? creatorProfile?.avatar,
+            jobTitle: subscriber?.jobTitle ?? null,
+            specialization: subscriber?.specialization ?? null,
+          },
+          membership,
+          lastMessage,
+          isReferralCircle: circle.isReferralCircle ?? false,
+          referralId: circle.referralId ?? null,
+          isConsultationCircle: circle.isConsultationCircle ?? false,
+          consultationPaid: circle.consultationPaid ?? false,
+          consultationFee: circle.consultationFee,
+          consultationCurrency: circle.consultationCurrency,
+          canPost: membership && (
+            circle.postingPermission === "EVERYONE" || 
+            membership.role === "CREATOR" || 
+            membership.role === "ADMIN" ||
+            membership.role === "MODERATOR"
+          ),
+        };
+      })
+    );
+
+    let resultList = circles.filter(Boolean);
+
+    // Apply category filtering
+    const targetCategories: string[] = [];
+    if (args?.categories && args.categories.length > 0) {
+      targetCategories.push(...args.categories);
+    } else if (args?.category && args.category !== "ALL") {
+      targetCategories.push(args.category);
+    }
+
+    if (targetCategories.length > 0) {
+      const normalizedTargets = targetCategories.map((c) =>
+        c.toUpperCase().replace(/[\s_-]+/g, "")
+      );
+      resultList = resultList.filter((circle: any) => {
+        if (circle.category) {
+          const cCat = circle.category.toUpperCase().replace(/[\s_-]+/g, "");
+          if (normalizedTargets.includes(cCat)) return true;
+        }
+        if (circle.categories && Array.isArray(circle.categories)) {
+          return circle.categories.some((catName: string) => {
+            const nCat = catName.toUpperCase().replace(/[\s_-]+/g, "");
+            return normalizedTargets.includes(nCat);
+          });
+        }
+        return false;
+      });
+    }
+
+    if (args.searchTerm && args.searchTerm.trim().length > 0) {
+      const term = args.searchTerm.toLowerCase().trim();
+      resultList = resultList.filter((c: any) =>
+        c.name?.toLowerCase().includes(term) ||
+        c.description?.toLowerCase().includes(term) ||
+        c.subtitle?.toLowerCase().includes(term) ||
+        c.category?.toLowerCase().includes(term) ||
+        c.categories?.some((cat: string) => cat.toLowerCase().includes(term)) ||
+        c.tags?.some((t: string) => t.toLowerCase().includes(term))
+      );
+    }
+
+    const sorted = resultList.sort((a: any, b: any) => {
       const aTime = a.lastMessage?.createdAt ?? a.membership?.joinedAt ?? a.createdAt ?? 0;
       const bTime = b.lastMessage?.createdAt ?? b.membership?.joinedAt ?? b.createdAt ?? 0;
       return bTime - aTime;
@@ -442,6 +883,11 @@ export const updateCircle = mutation({
     name: v.optional(v.string()),
     description: v.optional(v.string()),
     coverImage: v.optional(v.string()),
+    category: v.optional(v.string()),
+    categoryIds: v.optional(v.array(v.id("categories"))),
+    categories: v.optional(v.array(v.string())),
+    subtitle: v.optional(v.string()),
+    featuresOffered: v.optional(v.array(v.string())),
     maxMembers: v.optional(v.number()),
     tags: v.optional(v.array(v.string())),
     postingPermission: v.optional(v.string()),
@@ -476,6 +922,21 @@ export const updateCircle = mutation({
     if (args.name !== undefined) updateData.name = args.name.trim();
     if (args.description !== undefined) updateData.description = args.description.trim();
     if (args.coverImage !== undefined) updateData.coverImage = args.coverImage;
+    if (args.category !== undefined) updateData.category = args.category?.trim();
+    if (args.categoryIds !== undefined) updateData.categoryIds = args.categoryIds;
+    if (args.categories !== undefined) {
+      updateData.categories = args.categories;
+      if (!args.category && args.categories.length > 0) {
+        updateData.category = args.categories[0];
+      }
+    }
+    if (args.subtitle !== undefined) {
+      if (args.subtitle && args.subtitle.length > 60) {
+        throw new Error("Subtitle cannot exceed 60 characters");
+      }
+      updateData.subtitle = args.subtitle ? args.subtitle.trim() : undefined;
+    }
+    if (args.featuresOffered !== undefined) updateData.featuresOffered = args.featuresOffered;
     if (args.maxMembers !== undefined) {
       if (args.maxMembers < circle.currentMembers) {
         throw new Error("Cannot set max members below current member count");
@@ -731,5 +1192,305 @@ export const getMyPendingCircles = query({
       .collect();
 
     return circles;
+  },
+});
+
+// Get posts (Articles + Pulses/Reels) linked to a circle
+export const getCirclePosts = query({
+  args: {
+    circleId: v.id("circles"),
+    limit: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    const limit = args.limit || 20;
+    const circle = await ctx.db.get(args.circleId);
+
+    // 1. Fetch published articles created for this circle
+    const articles = await ctx.db
+      .query("articles")
+      .withIndex("by_circle", (q) => q.eq("circleId", args.circleId))
+      .filter((q) => q.eq(q.field("status"), "PUBLISHED"))
+      .order("desc")
+      .take(limit);
+
+    // 2. Fetch pulses (reels) created for this circle
+    const reels = await ctx.db
+      .query("reels")
+      .withIndex("by_circle", (q) => q.eq("circleId", args.circleId))
+      .order("desc")
+      .take(limit);
+
+    // 3. Process articles
+    const processedArticles = await Promise.all(
+      articles.map(async (article) => {
+        const authorProfile = await ctx.db
+          .query("profiles")
+          .withIndex("by_userId", (q) => q.eq("userId", article.authorId))
+          .first();
+
+        const authorSubscriber = await ctx.db
+          .query("bookingSubscribers")
+          .withIndex("by_user", (q) => q.eq("userId", article.authorId))
+          .first();
+
+        const coverImageUrl = article.coverImage
+          ? article.coverImage.startsWith("http")
+            ? article.coverImage
+            : await ctx.storage.getUrl(article.coverImage)
+          : null;
+
+        const avatarUrl = authorProfile?.avatar
+          ? authorProfile.avatar.startsWith("http")
+            ? authorProfile.avatar
+            : await ctx.storage.getUrl(authorProfile.avatar)
+          : null;
+
+        // Likes count
+        const likes = await ctx.db
+          .query("likes")
+          .withIndex("by_user_article")
+          .filter((q) => q.eq(q.field("articleId"), article._id))
+          .collect();
+
+        // Comments count
+        const comments = await ctx.db
+          .query("comments")
+          .withIndex("by_article", (q) => q.eq("articleId", article._id))
+          .collect();
+
+        const isLiked = userId
+          ? likes.some((l) => l.userId === userId)
+          : false;
+
+        let isFollowing = false;
+        if (userId && article.authorId !== userId) {
+          const followRecord = await ctx.db
+            .query("follows")
+            .withIndex("by_follower", (q) =>
+              q.eq("followerId", userId)
+            )
+            .filter((q) => q.eq(q.field("followingId"), article.authorId))
+            .first();
+          isFollowing = !!followRecord;
+        }
+
+        // Plain text snippet from contentHtml
+        const plainText = (article.contentHtml || "")
+          .replace(/<[^>]*>/g, " ")
+          .replace(/\s+/g, " ")
+          .trim();
+
+        return {
+          _id: article._id,
+          contentType: "article" as const,
+          title: article.title,
+          subtitle: article.subtitle,
+          contentSnippet: plainText || article.subtitle || article.title,
+          contentHtml: article.contentHtml,
+          coverImage: coverImageUrl || undefined,
+          coverImageUrl: coverImageUrl || undefined,
+          readTimeMin: article.readTimeMin,
+          tags: article.tags,
+          isGated: article.isGated,
+          priceAmount: article.priceAmount,
+          priceToken: article.priceToken,
+          circleId: article.circleId,
+          circleInfo: circle
+            ? {
+                circleId: circle._id,
+                circleName: circle.name,
+                coverImage: circle.coverImage,
+              }
+            : null,
+          createdAt: article.createdAt,
+          authorId: article.authorId,
+          author: {
+            id: article.authorId,
+            name: authorProfile?.name || authorProfile?.username || "Health Expert",
+            username: authorProfile?.username,
+            avatar: avatarUrl || undefined,
+            jobTitle: authorSubscriber?.jobTitle || null,
+            specialization: authorSubscriber?.specialization || null,
+          },
+          likesCount: likes.length,
+          commentsCount: comments.length,
+          isLiked,
+          isFollowing,
+        };
+      })
+    );
+
+    // 4. Process pulses/reels
+    const processedReels = await Promise.all(
+      reels.map(async (reel) => {
+        const authorProfile = await ctx.db
+          .query("profiles")
+          .withIndex("by_userId", (q) => q.eq("userId", reel.authorId))
+          .first();
+
+        const authorSubscriber = await ctx.db
+          .query("bookingSubscribers")
+          .withIndex("by_user", (q) => q.eq("userId", reel.authorId))
+          .first();
+
+        const posterUrl = reel.poster
+          ? reel.poster.startsWith("http")
+            ? reel.poster
+            : await ctx.storage.getUrl(reel.poster)
+          : null;
+
+        const videoUrl = reel.video
+          ? reel.video.startsWith("http")
+            ? reel.video
+            : await ctx.storage.getUrl(reel.video)
+          : null;
+
+        const avatarUrl = authorProfile?.avatar
+          ? authorProfile.avatar.startsWith("http")
+            ? authorProfile.avatar
+            : await ctx.storage.getUrl(authorProfile.avatar)
+          : null;
+
+        // Likes count
+        const likes = await ctx.db
+          .query("likes")
+          .withIndex("by_user_reel")
+          .filter((q) => q.eq(q.field("reelId"), reel._id))
+          .collect();
+
+        // Comments count
+        const comments = await ctx.db
+          .query("comments")
+          .withIndex("by_reel", (q) => q.eq("reelId", reel._id))
+          .collect();
+
+        const isLiked = userId
+          ? likes.some((l) => l.userId === userId)
+          : false;
+
+        let isFollowing = false;
+        if (userId && reel.authorId !== userId) {
+          const followRecord = await ctx.db
+            .query("follows")
+            .withIndex("by_follower", (q) =>
+              q.eq("followerId", userId)
+            )
+            .filter((q) => q.eq(q.field("followingId"), reel.authorId))
+            .first();
+          isFollowing = !!followRecord;
+        }
+
+        return {
+          _id: reel._id,
+          contentType: "reel" as const,
+          caption: reel.caption,
+          title: reel.caption ? reel.caption.slice(0, 50) : "Pulse",
+          contentSnippet: reel.caption || "Pulse video",
+          poster: posterUrl || undefined,
+          posterUrl: posterUrl || undefined,
+          videoUrl: videoUrl || undefined,
+          coverImage: posterUrl || undefined,
+          coverImageUrl: posterUrl || undefined,
+          durationS: reel.durationS,
+          tags: reel.tags,
+          isGated: reel.isGated,
+          priceAmount: reel.priceAmount,
+          priceToken: reel.priceToken,
+          circleId: reel.circleId,
+          circleInfo: circle
+            ? {
+                circleId: circle._id,
+                circleName: circle.name,
+                coverImage: circle.coverImage,
+              }
+            : null,
+          createdAt: reel.createdAt,
+          authorId: reel.authorId,
+          author: {
+            id: reel.authorId,
+            name: authorProfile?.name || authorProfile?.username || "Health Expert",
+            username: authorProfile?.username,
+            avatar: avatarUrl || undefined,
+            jobTitle: authorSubscriber?.jobTitle || null,
+            specialization: authorSubscriber?.specialization || null,
+          },
+          likesCount: likes.length,
+          commentsCount: comments.length,
+          isLiked,
+          isFollowing,
+        };
+      })
+    );
+
+    // 5. Combine and sort by createdAt descending
+    const combined = [...processedArticles, ...processedReels];
+    combined.sort((a, b) => b.createdAt - a.createdAt);
+
+    return combined.slice(0, limit);
+  },
+});
+
+/**
+ * In-circle content search (Section 2C - Gap Analysis)
+ * Searches messages, posts, and resources within a specific circle.
+ */
+export const searchCircleContent = query({
+  args: {
+    circleId: v.id("circles"),
+    searchTerm: v.string(),
+    limit: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const term = args.searchTerm.trim().toLowerCase();
+    if (!term) return { messages: [], posts: [], resources: [] };
+    const limit = args.limit || 20;
+
+    // 1. Search messages
+    const messages = await ctx.db
+      .query("circleMessages")
+      .withIndex("by_circle", (q) => q.eq("circleId", args.circleId))
+      .filter((q) => q.neq(q.field("isDeleted"), true))
+      .collect();
+
+    const matchingMessages = messages
+      .filter((m) => m.content?.toLowerCase().includes(term))
+      .slice(0, limit);
+
+    // 2. Search resources
+    const resources = await ctx.db
+      .query("circleResources")
+      .withIndex("by_circle_active", (q) => q.eq("circleId", args.circleId).eq("isActive", true))
+      .collect();
+
+    const matchingResources = resources
+      .filter(
+        (r) =>
+          r.title?.toLowerCase().includes(term) ||
+          r.description?.toLowerCase().includes(term) ||
+          r.fileName?.toLowerCase().includes(term)
+      )
+      .slice(0, limit);
+
+    // 3. Search circle articles
+    const articles = await ctx.db
+      .query("articles")
+      .withIndex("by_circle", (q) => q.eq("circleId", args.circleId))
+      .collect();
+
+    const matchingArticles = articles
+      .filter(
+        (a) =>
+          a.title?.toLowerCase().includes(term) ||
+          a.subtitle?.toLowerCase().includes(term) ||
+          a.tags?.some((t) => t.toLowerCase().includes(term))
+      )
+      .slice(0, limit);
+
+    return {
+      messages: matchingMessages,
+      resources: matchingResources,
+      posts: matchingArticles,
+    };
   },
 });

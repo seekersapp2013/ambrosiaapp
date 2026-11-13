@@ -1,0 +1,7 @@
+# Ambrosia Cursor Rules
+
+Always read and obey the steering documents first:
+1. `.kiro/steering/brand-design-guide.md` (Brand & Design System Guide)
+2. `.kiro/steering/screen-reference-index.md` (Screen Reference Index)
+3. `AGENTS.md` (Core Architecture & Agent Rules)
+4. `convex/_generated/ai/guidelines.md` (Convex Backend Guidelines)

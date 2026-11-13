@@ -169,8 +169,8 @@ export default function Onboarding() {
       )}
 
       {/* Bottom control bar */}
-      <View style={[styles.controls, { paddingBottom: insets.bottom + 24 }]}>
-        {/* Progress indicator — 3 segments */}
+      <View style={[styles.controls, { paddingBottom: insets.bottom + 28 }]}>
+        {/* Progress indicator — 3 segments centered */}
         <View style={styles.dots}>
           {SLIDES.map((s, i) => {
             const active = i === index;
@@ -179,9 +179,7 @@ export default function Onboarding() {
                 key={s.key}
                 style={[
                   styles.dot,
-                  active
-                    ? { width: 32, backgroundColor: s.accent }
-                    : { width: 28, backgroundColor: "rgba(255,255,255,0.25)" },
+                  { backgroundColor: active ? s.accent : "rgba(255,255,255,0.28)" },
                 ]}
               />
             );
@@ -193,7 +191,7 @@ export default function Onboarding() {
           {index > 0 ? (
             <Pressable
               onPress={onBack}
-              hitSlop={10}
+              hitSlop={12}
               accessibilityRole="button"
               accessibilityLabel="Previous slide"
               style={styles.navBtn}
@@ -204,12 +202,12 @@ export default function Onboarding() {
               </Text>
             </Pressable>
           ) : (
-            <View style={styles.navBtn} />
+            <View style={styles.navBtnPlaceholder} />
           )}
 
           <Pressable
             onPress={onNext}
-            hitSlop={10}
+            hitSlop={12}
             accessibilityRole="button"
             accessibilityLabel={isLast ? "Start" : "Next slide"}
             style={styles.navBtn}
@@ -217,13 +215,17 @@ export default function Onboarding() {
             <Text
               style={[
                 styles.navText,
-                isLast && { color: "#00E600", fontFamily: fontFamily.medium },
+                isLast && { color: "#30D521", fontFamily: fontFamily.bold, fontWeight: "700" },
               ]}
               allowFontScaling={false}
             >
               {isLast ? "Start" : "Next"}
             </Text>
-            {!isLast && <Ionicons name="arrow-forward" size={18} color="#FFFFFF" />}
+            <Ionicons
+              name="arrow-forward"
+              size={18}
+              color={isLast ? "#30D521" : "#FFFFFF"}
+            />
           </Pressable>
         </View>
       </View>
@@ -240,30 +242,33 @@ const styles = StyleSheet.create({
     position: "absolute",
     left: 24,
     width: 120,
-    height: 80,
+    height: 74,
   },
   captionWrap: {
     position: "absolute",
     left: 24,
     right: 24,
+    alignItems: "center",
   },
   caption: {
     color: "#FFFFFF",
     fontFamily: fontFamily.bold,
-    fontSize: 26,
-    lineHeight: 36,
-    letterSpacing: -0.3,
+    fontSize: 22,
+    lineHeight: 32,
+    textAlign: "center",
+    letterSpacing: -0.2,
   },
   skip: {
     position: "absolute",
     right: 20,
     paddingVertical: 6,
-    paddingHorizontal: 10,
+    paddingHorizontal: 12,
   },
   skipText: {
     color: "#FFFFFF",
     fontFamily: fontFamily.medium,
-    fontSize: 14,
+    fontSize: 15,
+    fontWeight: "500",
     opacity: 0.9,
   },
   controls: {
@@ -271,16 +276,19 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    paddingHorizontal: 24,
+    paddingHorizontal: 28,
   },
   dots: {
     flexDirection: "row",
-    gap: 8,
-    marginBottom: 16,
+    justifyContent: "center",
+    alignItems: "center",
+    gap: 10,
+    marginBottom: 24,
   },
   dot: {
+    width: 44,
     height: 6,
-    borderRadius: radius.radiusFull,
+    borderRadius: 3,
   },
   navRow: {
     flexDirection: "row",
@@ -290,14 +298,19 @@ const styles = StyleSheet.create({
   navBtn: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
-    minWidth: 72,
+    gap: 8,
     minHeight: 44,
-    justifyContent: "center",
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+  },
+  navBtnPlaceholder: {
+    minHeight: 44,
+    width: 60,
   },
   navText: {
     color: "#FFFFFF",
-    fontFamily: fontFamily.regular,
-    fontSize: 15,
+    fontFamily: fontFamily.medium,
+    fontSize: 16,
+    fontWeight: "600",
   },
 });

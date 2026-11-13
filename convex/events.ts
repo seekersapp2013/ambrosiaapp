@@ -19,6 +19,8 @@ export const createEvent = mutation({
     isPublic: v.optional(v.boolean()),
     circleId: v.optional(v.id("circles")), // Link to circle
     isCircleExclusive: v.optional(v.boolean()), // Only circle members can join
+    categoryIds: v.optional(v.array(v.id("categories"))),
+    categories: v.optional(v.array(v.string())),
     // PHASE 1: Audio-only event fields
     eventType: v.optional(v.string()), // "LIVE_STREAM" | "AUDIO_ONLY"
     audioSettings: v.optional(v.object({
@@ -164,6 +166,8 @@ export const createEvent = mutation({
       isPublic: args.isPublic ?? true,
       circleId: args.circleId,
       isCircleExclusive,
+      categoryIds: args.categoryIds,
+      categories: args.categories,
       eventType: eventType,
       audioSettings: args.audioSettings,
       createdAt: now

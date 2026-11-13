@@ -122,7 +122,7 @@ export function WizardProgressBar({ step, total, style, fillColor, trackColor }:
 
   return (
     <View style={[styles.progressTrack, { backgroundColor: track }, style]}>
-      <View style={[styles.progressFill, { width: `${pct * 100}%`, backgroundColor: fill }]} />
+      <View style={[styles.progressFill, { width: `${pct * 100}%`, height: '100%', backgroundColor: fill }]} />
     </View>
   );
 }

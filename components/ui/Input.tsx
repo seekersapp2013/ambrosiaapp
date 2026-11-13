@@ -45,28 +45,28 @@ interface BaseInputProps extends Omit<TextInputProps, 'style'> {
 // ─────────────────────────────────────────────────────────────────────────────
 function getBorderColor(state: InputState, C: ReturnType<typeof useColors>): string {
   switch (state) {
-    case 'focused':  return C.borderFocus;
-    case 'filled':   return C.borderFilled;
-    case 'error':    return C.borderError;
+    case 'focused':  return 'rgba(208, 12, 12, 0.45)';
+    case 'error':    return '#D00C0C';
     case 'disabled':
-    case 'readonly': return C.borderSubtle;
-    default:         return C.borderDefault;
+    case 'readonly': return 'rgba(255, 255, 255, 0.12)';
+    default:         return 'transparent';
   }
 }
 
 function getBgColor(state: InputState, C: ReturnType<typeof useColors>): string {
   switch (state) {
-    case 'focused':  return C.bgPrimarySubtle;
-    case 'error':    return C.bgErrorSubtle;
+    // Keep the same light fill for default, focused, and filled matching Figma specs (#D6DCE5).
+    // Error fill uses the light-pink design-spec color (#FFAAA6); disabled uses elevated dark surface.
+    case 'error':    return '#FFAAA6';   // Exact Figma error light-pink/salmon fill (#FFAAA6)
     case 'disabled':
-    case 'readonly': return C.bgElevated;
-    default:         return C.bgInput ?? C.bgSurface;
+    case 'readonly': return C.bgElevated;     // dark elevated (#0E2963)
+    default:         return '#D6DCE5';        // Exact Figma smooth light-gray fill (#D6DCE5)
   }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // AppInput — Standard text input with label, error, and all states
-// Phase 5: 56px height, 12px radius, 1.5px border
+// Figma Spec: 48px height, 10px radius, #D6DCE5 fill, white label
 // ─────────────────────────────────────────────────────────────────────────────
 export const AppInput = forwardRef<TextInput, BaseInputProps>(function AppInput(
   {
@@ -91,13 +91,6 @@ export const AppInput = forwardRef<TextInput, BaseInputProps>(function AppInput(
   const [focused, setFocused] = useState(false);
   const C = useColors();
 
-  // When forceDark is true, use dark-mode colors regardless of active theme
-  const inputBg = forceDark ? '#171730' : undefined;
-  const inputBorder = forceDark ? 'rgba(255,255,255,0.12)' : undefined;
-  const inputText = forceDark ? '#FFFFFF' : C.textPrimary;
-  const inputLabel = forceDark ? '#9CA3AF' : C.textSecondary;
-  const inputPlaceholder = forceDark ? '#6B7280' : C.textDisabled;
-
   // Derive state: explicit prop wins, otherwise infer
   const state: InputState =
     stateProp ??
@@ -107,8 +100,20 @@ export const AppInput = forwardRef<TextInput, BaseInputProps>(function AppInput(
      value ? 'filled' :
      'default');
 
+  // When forceDark is true, use dark-mode navy surface regardless of active theme
+  const inputBg = forceDark ? '#011B45' : undefined;
+  const inputBorder = forceDark ? 'rgba(255,255,255,0.12)' : undefined;
+
   const borderColor = inputBorder ?? getBorderColor(state, C);
   const bgColor = inputBg ?? getBgColor(state, C);
+
+  // The input fill is always a light surface (#D6DCE5 / #FFAAA6) except when
+  // disabled (dark elevated) or forceDark. Always use dark text on the light
+  // fill so typed text is readable across all states. Only disabled/forceDark variants render on dark.
+  const onDarkFill = forceDark || state === 'disabled' || state === 'readonly';
+  const inputText = onDarkFill ? '#FFFFFF' : '#001233';            // '#001233' on light bg
+  const inputLabel = forceDark ? '#9CA3AF' : '#FFFFFF';            // Pure white label matching Figma
+  const inputPlaceholder = onDarkFill ? '#9CA3AF' : '#6B7280';     // mid-grey placeholder
 
   const handleFocus = (e: any) => {
     setFocused(true);
@@ -122,7 +127,7 @@ export const AppInput = forwardRef<TextInput, BaseInputProps>(function AppInput(
   return (
     <View style={[styles.inputContainer, containerStyle]}>
       {label ? (
-        <Text style={[styles.inputLabel, { color: inputLabel }]} allowFontScaling={true}>
+        <Text style={[styles.inputLabel, { color: inputLabel }]} allowFontScaling={false}>
           {label}
         </Text>
       ) : null}
@@ -157,16 +162,8 @@ export const AppInput = forwardRef<TextInput, BaseInputProps>(function AppInput(
           {...rest}
         />
 
-        {/* Auto trailing icon based on state */}
-        {state === 'filled' && !trailingIcon ? (
-          <View style={styles.trailingIconWrap}>
-            <Ionicons name="checkmark-circle" size={20} color={C.statusSuccess} />
-          </View>
-        ) : state === 'error' && !trailingIcon ? (
-          <View style={styles.trailingIconWrap}>
-            <Ionicons name="close-circle" size={20} color={C.statusDanger} />
-          </View>
-        ) : state === 'readonly' && !trailingIcon ? (
+        {/* Trailing icon if provided, or lock for readonly */}
+        {state === 'readonly' && !trailingIcon ? (
           <View style={styles.trailingIconWrap}>
             <Ionicons name="lock-closed" size={16} color={C.iconSecondary} />
           </View>
@@ -176,11 +173,11 @@ export const AppInput = forwardRef<TextInput, BaseInputProps>(function AppInput(
       </View>
 
       {error ? (
-        <Text style={[styles.errorText, { color: C.statusDanger }]} allowFontScaling={true}>
+        <Text style={[styles.errorText, { color: '#D00C0C' }]} allowFontScaling={false}>
           {error}
         </Text>
       ) : hint ? (
-        <Text style={[styles.hintText, { color: C.textMuted }]} allowFontScaling={true}>
+        <Text style={[styles.hintText, { color: C.textMuted }]} allowFontScaling={false}>
           {hint}
         </Text>
       ) : null}
@@ -274,12 +271,16 @@ export function TextareaInput({
   const C = useColors();
   const charCount = value?.length ?? 0;
 
-  const tBg = forceDark ? '#171730' : C.bgSurface;
+  // TextareaInput renders on a dark navy surface with white text, matching
+  // write-article / dark sheet contexts. The non-forceDark path also uses
+  // the light input fill (bgInput) to keep consistent with AppInput.
+  // If you need a dark-surface textarea (e.g. inside a bottom sheet), pass forceDark.
+  const tBg = forceDark ? '#011B45' : C.bgInput ?? C.bgSurface;
   const tBorder = forceDark ? 'rgba(255,255,255,0.12)' : (focused ? C.borderFocus : error ? C.borderError : C.borderDefault);
-  const tText = forceDark ? '#FFFFFF' : C.textPrimary;
+  const tText = forceDark ? '#FFFFFF' : C.textOnLight;   // dark navy text on light fill
   const tLabel = forceDark ? '#9CA3AF' : C.textSecondary;
-  const tPlaceholder = forceDark ? '#6B7280' : C.textDisabled;
-  const tCount = forceDark ? '#6B7280' : C.textDisabled;
+  const tPlaceholder = '#6B7280';   // mid-grey placeholder in both modes
+  const tCount = '#6B7280';
 
   return (
     <View style={[styles.inputContainer, containerStyle]}>
@@ -490,17 +491,18 @@ export function OTPInput({
 const styles = StyleSheet.create({
   // Standard input
   inputContainer: {
-    marginBottom: spacing.space6,
+    marginBottom: spacing.space4,
   },
   inputLabel: {
     ...typeScale.bodySM,
-    fontWeight: '600',
-    marginBottom: spacing.space2,
+    fontWeight: '500',
+    fontSize: 14,
+    marginBottom: 6,
   },
   inputRow: {
-    height: 56,
-    borderRadius: radius.radiusMD,
-    borderWidth: 1.5,
+    height: 48,
+    borderRadius: 10,
+    borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: spacing.space4,
@@ -525,6 +527,8 @@ const styles = StyleSheet.create({
   },
   errorText: {
     ...typeScale.caption,
+    color: '#D00C0C',
+    fontWeight: '500',
     marginTop: 4,
   },
   hintText: {

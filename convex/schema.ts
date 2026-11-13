@@ -142,6 +142,12 @@ export default defineSchema({
     seedPhrase: v.optional(v.string()),
     walletSeedEnc: v.optional(v.string()),
     kycExtras: v.optional(v.any()), // Dynamic KYC fields not in named columns
+    // Booking Gap Analysis (Screens 3 & 4)
+    consultationModes: v.optional(v.array(v.string())), // "ONLINE", "IN_PERSON"
+    practiceLocation: v.optional(v.string()), // Hospital / Clinic / Medical centre name
+    languages: v.optional(v.array(v.string())), // Languages spoken e.g. ["English", "Yoruba"]
+    specialtiesList: v.optional(v.array(v.string())), // Multiple specialties list
+    averageRating: v.optional(v.number()), // Aggregated rating 1.0 - 5.0
     createdAt: v.number(),
     updatedAt: v.optional(v.number())
   }).index("by_username", ["username"])
@@ -170,6 +176,10 @@ export default defineSchema({
     priceAmount: v.optional(v.number()),
     sellerAddress: v.optional(v.string()), // TEMPORARY: Remove after migration
     views: v.number(),
+    // Category fields (multi-select)
+    category: v.optional(v.string()),
+    categoryIds: v.optional(v.array(v.id("categories"))),
+    categories: v.optional(v.array(v.string())),
     // Circle content fields
     circleId: v.optional(v.id("circles")), // Links article to a circle
     isCircleOnly: v.optional(v.boolean()), // If true, only visible within that circle
@@ -209,6 +219,10 @@ export default defineSchema({
     priceAmount: v.optional(v.number()),
     sellerAddress: v.optional(v.string()), // TEMPORARY: Remove after migration
     views: v.number(),
+    // Category fields (multi-select)
+    category: v.optional(v.string()),
+    categoryIds: v.optional(v.array(v.id("categories"))),
+    categories: v.optional(v.array(v.string())),
     // Circle content fields
     circleId: v.optional(v.id("circles")), // Links reel to a circle
     isCircleOnly: v.optional(v.boolean()), // If true, only visible within that circle
@@ -512,6 +526,9 @@ export default defineSchema({
     userId: v.id("users"),
     jobTitle: v.string(),
     specialization: v.string(),
+    // Category fields (multi-select)
+    categoryIds: v.optional(v.array(v.id("categories"))),
+    categories: v.optional(v.array(v.string())),
     sessionPrice: v.number(), // Legacy field - Price in USD for 60-minute session (kept for backward compatibility)
     oneOnOnePrice: v.optional(v.number()), // Price for 1-on-1 sessions per hour
     groupSessionPrice: v.optional(v.number()), // Price for group sessions per person per hour
@@ -542,13 +559,23 @@ export default defineSchema({
     approvedAt: v.optional(v.number()),
     rejectionReason: v.optional(v.string()),
     kycExtras: v.optional(v.any()), // Dynamic KYC fields not in named columns
+    // Booking Gap Analysis (Screens 3 & 4)
+    consultationModes: v.optional(v.array(v.string())), // "ONLINE", "IN_PERSON"
+    practiceLocation: v.optional(v.string()), // Hospital / Clinic / Medical centre name
+    languages: v.optional(v.array(v.string())), // Languages spoken e.g. ["English", "Yoruba"]
+    specialtiesList: v.optional(v.array(v.string())), // Multiple specialties list
+    averageRating: v.optional(v.number()), // Aggregated rating 1.0 - 5.0
     createdAt: v.number(),
     updatedAt: v.optional(v.number())
   }).index("by_user", ["userId"])
     .index("by_specialization", ["specialization"])
     .index("by_job_title", ["jobTitle"])
     .index("by_active", ["isActive"])
-    .index("by_approval_status", ["approvalStatus"]),
+    .index("by_approval_status", ["approvalStatus"])
+    .searchIndex("search_job_about", {
+      searchField: "aboutUser",
+      filterFields: ["isActive"],
+    }),
 
   // ✅ Bookings table
   bookings: defineTable({
@@ -582,6 +609,13 @@ export default defineSchema({
     circleId: v.optional(v.id("circles")), // Links booking to a circle
     isCircleOnly: v.optional(v.boolean()), // If true, only circle members can book
     referralId: v.optional(v.id("referrals")), // Reference to originating referral
+    // Booking Gap Analysis (Screens 5, 7, 8)
+    consultationMode: v.optional(v.string()), // "ONLINE" | "IN_PERSON"
+    illnessDescription: v.optional(v.string()), // Max ~300 chars / ~50 words patient note
+    conditionCategory: v.optional(v.string()), // e.g. "Heart Check-up | Chest Pain"
+    // Category fields (multi-select)
+    categoryIds: v.optional(v.array(v.id("categories"))),
+    categories: v.optional(v.array(v.string())),
     createdAt: v.number(),
     updatedAt: v.optional(v.number())
   }).index("by_provider", ["providerId"])
@@ -613,6 +647,9 @@ export default defineSchema({
     status: v.string(), // "ACTIVE" | "CANCELLED" | "COMPLETED" | "FULL"
     sessionDetails: v.optional(v.string()), // Meeting link or instructions
     tags: v.optional(v.array(v.string())), // Event tags/categories
+    // Category fields (multi-select)
+    categoryIds: v.optional(v.array(v.id("categories"))),
+    categories: v.optional(v.array(v.string())),
     isPublic: v.boolean(), // Whether event is publicly visible
     // Circle integration fields
     circleId: v.optional(v.id("circles")), // Link event to a circle
@@ -646,6 +683,33 @@ export default defineSchema({
     .index("by_circle", ["circleId"])
     .index("by_currency", ["priceCurrency"])
     .index("by_event_type", ["eventType"]),
+
+  // ✅ Specialty Categories table (Booking Gap Analysis Screen 1 - photo grid)
+  specialtyCategories: defineTable({
+    name: v.string(), // e.g. "Cardiology", "Pediatrics", "Dermatology"
+    slug: v.string(), // e.g. "cardiology", "pediatrics"
+    coverImage: v.optional(v.string()), // Storage ID or URL for specialty photo tile
+    description: v.optional(v.string()),
+    isActive: v.boolean(),
+    displayOrder: v.number(),
+    createdAt: v.number(),
+    updatedAt: v.optional(v.number()),
+  }).index("by_slug", ["slug"])
+    .index("by_order", ["displayOrder"])
+    .index("by_active", ["isActive", "displayOrder"]),
+
+  // ✅ Specialty Conditions table (Booking Gap Analysis Screen 2 - condition list under specialty)
+  specialtyConditions: defineTable({
+    specialtyCategoryId: v.id("specialtyCategories"),
+    name: v.string(), // e.g. "Heart Check-up | Chest Pain", "Palpitations | Blood Pressure"
+    description: v.optional(v.string()),
+    displayOrder: v.number(),
+    isActive: v.boolean(),
+    createdAt: v.number(),
+    updatedAt: v.optional(v.number()),
+  }).index("by_category", ["specialtyCategoryId"])
+    .index("by_category_order", ["specialtyCategoryId", "displayOrder"])
+    .index("by_active", ["isActive", "displayOrder"]),
 
   // ✅ Booking Settings table
   bookingSettings: defineTable({
@@ -795,6 +859,12 @@ export default defineSchema({
     approvedByRole: v.optional(v.id("moderationRoles")),
     approvedAt: v.optional(v.number()),
     rejectionReason: v.optional(v.string()),
+    // Circle taxonomy, branding, and feature checklist
+    category: v.optional(v.string()), // e.g. "GENERAL_HEALTH" | "MENS_HEALTH" | "WOMENS_HEALTH" | "KIDS_HEALTH" | "NUTRITION" (legacy single category)
+    categoryIds: v.optional(v.array(v.id("categories"))), // Multi-select category IDs
+    categories: v.optional(v.array(v.string())), // Multi-select category names / slugs
+    subtitle: v.optional(v.string()), // Short tagline (max 60 chars) e.g. "Primary Health Care"
+    featuresOffered: v.optional(v.array(v.string())), // Features checklist e.g. ["Expert Articles", "Health guide", "Q&A"]
     createdAt: v.number(),
     updatedAt: v.optional(v.number())
   }).index("by_creator", ["creatorId"])
@@ -809,7 +879,13 @@ export default defineSchema({
     .index("by_created", ["createdAt"])
     .index("by_approval_status", ["approvalStatus"])
     .index("by_parent", ["parentCircleId"])
-    .index("by_parent_order", ["parentCircleId", "subCircleOrder"]),
+    .index("by_parent_order", ["parentCircleId", "subCircleOrder"])
+    .index("by_category", ["category"])
+    .index("by_category_active", ["category", "isActive"])
+    .searchIndex("search_name_desc", {
+      searchField: "name",
+      filterFields: ["isActive", "type"],
+    }),
 
   // ✅ Circle Members table
   circleMembers: defineTable({
@@ -857,6 +933,15 @@ export default defineSchema({
     .index("by_user", ["userId"])
     .index("by_message_user", ["messageId", "userId"])
     .index("by_message_emoji", ["messageId", "emoji"]),
+
+  // ✅ Circle Typing Presence table (per-circle real-time typing indicator)
+  circleTyping: defineTable({
+    circleId: v.id("circles"),
+    userId: v.id("users"),
+    userName: v.string(),
+    updatedAt: v.number()
+  }).index("by_circle", ["circleId"])
+    .index("by_circle_user", ["circleId", "userId"]),
 
   // ✅ Circle Invites table
   circleInvites: defineTable({
@@ -1323,6 +1408,45 @@ export default defineSchema({
     .index("by_practitioner", ["practitionerId"])
     .index("by_circle_practitioner", ["circleId", "practitionerId"]),
 
+  // ✅ Circle Resources table (Guides, files, external links shared within a circle)
+  circleResources: defineTable({
+    circleId: v.id("circles"),
+    uploaderId: v.id("users"),
+    title: v.string(),
+    description: v.optional(v.string()),
+    resourceType: v.union(v.literal("link"), v.literal("file"), v.literal("document")),
+    url: v.optional(v.string()), // External web link
+    storageId: v.optional(v.string()), // Convex storage ID for files/documents
+    fileName: v.optional(v.string()),
+    fileSize: v.optional(v.number()), // Size in bytes
+    mimeType: v.optional(v.string()),
+    isActive: v.boolean(),
+    createdAt: v.number(),
+    updatedAt: v.optional(v.number()),
+  }).index("by_circle", ["circleId"])
+    .index("by_circle_created", ["circleId", "createdAt"])
+    .index("by_uploader", ["uploaderId"])
+    .index("by_circle_active", ["circleId", "isActive"]),
+
+  // ✅ Universal Categories table (Admin-managed taxonomy for circles, content, and bookings)
+  categories: defineTable({
+    name: v.string(), // e.g. "General Health", "Men's Health", "Cardiology"
+    slug: v.string(), // Unique normalized slug: "general-health", "mens-health"
+    description: v.optional(v.string()), // e.g. "Heart Check-up | Chest Pain, Blood Pressure"
+    color: v.string(), // Hex brand color: "#00E600", "#559EFD", "#FFB800", "#D60A1D"
+    icon: v.optional(v.string()), // Ionicons name e.g. "heart-outline", "medkit-outline"
+    sortOrder: v.number(), // Priority display order (0, 1, 2...)
+    isActive: v.boolean(), // Toggle visibility without deleting historical associations
+    applicableTo: v.optional(v.array(v.string())), // ["circles", "content", "bookings"]
+    createdBy: v.id("users"), // Admin author
+    createdAt: v.number(),
+    updatedAt: v.optional(v.number()),
+  })
+    .index("by_slug", ["slug"])
+    .index("by_active", ["isActive"])
+    .index("by_sort_order", ["sortOrder"])
+    .index("by_active_order", ["isActive", "sortOrder"]),
+
   // ✅ PROVIDER TIER SYSTEM TABLES
 
   // Provider Tier Data (Central tier data per provider)
@@ -1652,4 +1776,24 @@ export default defineSchema({
     .index("by_userId", ["userId"])
     .index("by_timestamp", ["timestamp"])
     .index("by_pendingDowngrade", ["pendingDowngrade"]),
+
+  // Payment Requests table (for "Make Payment" / merchant / QR code flows - Wallet Gap Analysis)
+  paymentRequests: defineTable({
+    recipientId: v.id("users"), // The user or provider requesting payment
+    payerId: v.optional(v.id("users")), // Targeted payer, or optional for open QR/link
+    amount: v.number(),
+    currency: v.string(), // e.g. "USD", "NGN"
+    description: v.optional(v.string()),
+    status: v.string(), // "PENDING" | "COMPLETED" | "CANCELLED" | "EXPIRED"
+    requestCode: v.string(), // Unique short code for QR / scan link
+    paidAt: v.optional(v.number()),
+    txHash: v.optional(v.string()),
+    expiresAt: v.optional(v.number()),
+    createdAt: v.number(),
+    updatedAt: v.optional(v.number()),
+  })
+    .index("by_recipient", ["recipientId"])
+    .index("by_payer", ["payerId"])
+    .index("by_request_code", ["requestCode"])
+    .index("by_status", ["status"]),
 });

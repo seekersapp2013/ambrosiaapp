@@ -34,8 +34,9 @@ import { UserRoleAssignment } from './UserRoleAssignment';
 import { UserManagement } from './UserManagement';
 import { AdManagementPanel } from './AdManagementPanel';
 import { NotificationAnalyticsDashboard } from './NotificationAnalyticsDashboard';
+import { CategoryManagementPanel } from './CategoryManagementPanel';
 
-type ScreenType = 'home' | 'queue' | 'roles' | 'settings' | 'users' | 'userManagement' | 'history' | 'ads' | 'notifications';
+type ScreenType = 'home' | 'queue' | 'roles' | 'settings' | 'users' | 'userManagement' | 'history' | 'ads' | 'notifications' | 'categories';
 
 // ─── Action Tile (matches booking pattern) ────────────────────────────────────
 function ActionTile({ icon, label, onPress, iconBg, iconColor, C }: {
@@ -94,7 +95,7 @@ export default function AdminDashboard() {
 
   // ── Sub-screen rendering ──────────────────────────────────────────────────
   if (activeScreen !== 'home') {
-    const titles: Record<string, string> = { queue: 'Moderation Queue', roles: 'Role Management', settings: 'Settings', users: 'Role Assignment', userManagement: 'User Management', history: 'History', ads: 'Ad Management', notifications: 'Notifications' };
+    const titles: Record<string, string> = { queue: 'Moderation Queue', roles: 'Role Management', settings: 'Settings', users: 'Role Assignment', userManagement: 'User Management', history: 'History', ads: 'Ad Management', notifications: 'Notifications', categories: 'Categories' };
     return (
       <AppBackground>
         <ScreenHeader title={titles[activeScreen] ?? 'Admin'} onBack={() => setActiveScreen('home')} />
@@ -107,6 +108,7 @@ export default function AdminDashboard() {
           {activeScreen === 'userManagement' && isAdmin && <UserManagement />}
           {activeScreen === 'ads'           && isAdmin && <AdManagementPanel />}
           {activeScreen === 'notifications' && isAdmin && <NotificationAnalyticsDashboard onBack={() => setActiveScreen('home')} />}
+          {activeScreen === 'categories'    && isAdmin && <CategoryManagementPanel onBack={() => setActiveScreen('home')} />}
         </MobileCard>
       </AppBackground>
     );
@@ -260,6 +262,10 @@ export default function AdminDashboard() {
             {isAdmin && (
               <ActionTile icon="megaphone-outline" label="Ads" onPress={() => setActiveScreen('ads')}
                 iconBg={C.statusSuccessBg} iconColor={C.statusSuccess} C={C} />
+            )}
+            {isAdmin && (
+              <ActionTile icon="pricetags-outline" label="Categories" onPress={() => setActiveScreen('categories')}
+                iconBg="rgba(48, 213, 33, 0.15)" iconColor="#30D521" C={C} />
             )}
           </View>
         </MobileCard>

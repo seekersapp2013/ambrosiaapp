@@ -230,6 +230,33 @@ export const NOTIFICATION_TYPES: Record<string, NotificationType> = {
     priority: 'low',
     batchable: true,
     defaultChannels: ['in_app']
+  },
+  CONTENT_SUBMITTED_FOR_REVIEW: {
+    id: 'CONTENT_SUBMITTED_FOR_REVIEW',
+    name: 'Content Submitted for Review',
+    description: 'Your content has been submitted and is under moderation review',
+    category: 'system',
+    priority: 'high',
+    batchable: false,
+    defaultChannels: ['in_app']
+  },
+  PENDING_APPROVAL_NOTIFICATION: {
+    id: 'PENDING_APPROVAL_NOTIFICATION',
+    name: 'New Content Pending Approval',
+    description: 'New content was submitted and awaits moderator approval',
+    category: 'system',
+    priority: 'high',
+    batchable: false,
+    defaultChannels: ['in_app']
+  },
+  CONTENT_PUBLISHED: {
+    id: 'CONTENT_PUBLISHED',
+    name: 'Content Published',
+    description: 'Your content has been published and is now live',
+    category: 'content',
+    priority: 'high',
+    batchable: false,
+    defaultChannels: ['in_app']
   }
 };
 

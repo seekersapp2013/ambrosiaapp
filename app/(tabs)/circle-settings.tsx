@@ -15,8 +15,10 @@ import {
   StyleSheet,
   Alert,
   ActivityIndicator,
+  Image,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import * as ImagePicker from "expo-image-picker";
 import { useQuery, useMutation } from "convex/react";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import * as Clipboard from "expo-clipboard";
@@ -26,6 +28,16 @@ import { AppBackground } from "@/components/AppBackground";
 import { MobileCard } from "@/components/MobileCard";
 import { Colors } from "@/constants/Colors";
 import { useNavigationHistory } from "@/context/NavigationHistoryContext";
+import { CategoryMultiSelect } from "@/components/CategoryMultiSelect";
+
+const STANDARD_FEATURES = [
+  "Expert Articles",
+  "Health guide",
+  "Question & Answers",
+  "Shared Experiences",
+  "Community",
+  "Nutrition & Wellness",
+];
 
 export default function CircleSettingsScreen() {
   const router = useRouter();
@@ -39,12 +51,20 @@ export default function CircleSettingsScreen() {
   );
   const updateCircle = useMutation(api.circles.updateCircle);
   const deleteCircle = useMutation(api.circles.deleteCircle);
+  const generateUploadUrl = useMutation(api.files.generateUploadUrl);
 
   // ── Form state ─────────────────────────────────────────────────────────────
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
+  const [subtitle, setSubtitle] = useState("");
+  const [coverUri, setCoverUri] = useState<string | null>(null);
+  const [coverMime, setCoverMime] = useState<string>("image/jpeg");
+  const [coverStorageId, setCoverStorageId] = useState<string | undefined>(undefined);
+  const [selectedFeatures, setSelectedFeatures] = useState<string[]>([...STANDARD_FEATURES]);
   const [maxMembers, setMaxMembers] = useState("");
   const [tagsInput, setTagsInput] = useState("");
+  const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
+  const [selectedCategoryIds, setSelectedCategoryIds] = useState<Id<"categories">[]>([]);
   const [postingPermission, setPostingPermission] = useState<"EVERYONE" | "ADMINS_ONLY">("EVERYONE");
   const [isSaving, setIsSaving] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
@@ -55,8 +75,18 @@ export default function CircleSettingsScreen() {
     if (circle) {
       setName(circle.name ?? "");
       setDescription(circle.description ?? "");
+      setSubtitle((circle as any).subtitle ?? "");
+      setCoverStorageId(circle.coverImage ?? undefined);
+      setCoverUri(null);
+      setSelectedFeatures(
+        (circle as any).featuresOffered && (circle as any).featuresOffered.length > 0
+          ? (circle as any).featuresOffered
+          : [...STANDARD_FEATURES]
+      );
       setMaxMembers(circle.maxMembers ? String(circle.maxMembers) : "");
       setTagsInput((circle.tags ?? []).join(", "));
+      setSelectedCategories((circle as any).categories ?? (circle.category ? [circle.category] : []));
+      setSelectedCategoryIds((circle as any).categoryIds ?? []);
       setPostingPermission(
         (circle.postingPermission as "EVERYONE" | "ADMINS_ONLY") ?? "EVERYONE"
       );
@@ -70,6 +100,29 @@ export default function CircleSettingsScreen() {
     circle?.membership?.role === "ADMIN";
 
   // ── Save ────────────────────────────────────────────────────────────────────
+  const pickCoverImage = async () => {
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: true,
+        aspect: [16, 9],
+        quality: 0.85,
+      });
+      if (!result.canceled && result.assets && result.assets.length > 0) {
+        setCoverUri(result.assets[0].uri);
+        setCoverMime(result.assets[0].mimeType ?? "image/jpeg");
+      }
+    } catch (e: any) {
+      Alert.alert("Error", "Could not pick image: " + (e?.message || "Unknown error"));
+    }
+  };
+
+  const toggleFeature = (feat: string) => {
+    setSelectedFeatures((prev) =>
+      prev.includes(feat) ? prev.filter((f) => f !== feat) : [...prev, feat]
+    );
+  };
+
   const handleSave = async () => {
     if (!name.trim()) {
       Alert.alert("Validation", "Circle name is required.");
@@ -83,10 +136,36 @@ export default function CircleSettingsScreen() {
         .map((t) => t.trim())
         .filter(Boolean);
 
+      let finalCoverId = coverStorageId;
+      if (coverUri) {
+        try {
+          const uploadUrl = await generateUploadUrl({});
+          const res = await fetch(coverUri);
+          const blob = await res.blob();
+          const uploadRes = await fetch(uploadUrl, {
+            method: "POST",
+            headers: { "Content-Type": coverMime || blob.type || "image/jpeg" },
+            body: blob,
+          });
+          if (uploadRes.ok) {
+            const json = await uploadRes.json();
+            finalCoverId = json.storageId;
+            setCoverStorageId(finalCoverId);
+          }
+        } catch (uploadErr) {
+          console.warn("Cover update upload failed:", uploadErr);
+        }
+      }
+
       await updateCircle({
         circleId: circleId as Id<"circles">,
         name: name.trim(),
+        subtitle: subtitle.trim() ? subtitle.trim().slice(0, 60) : undefined,
+        coverImage: finalCoverId,
+        featuresOffered: selectedFeatures.length > 0 ? selectedFeatures : undefined,
         description: description.trim(),
+        categoryIds: selectedCategoryIds.length > 0 ? selectedCategoryIds : undefined,
+        categories: selectedCategories.length > 0 ? selectedCategories : undefined,
         maxMembers: maxMembers ? parseInt(maxMembers, 10) : undefined,
         tags,
         postingPermission,
@@ -167,6 +246,54 @@ export default function CircleSettingsScreen() {
           </View>
 
           <View style={styles.form}>
+            {/* Cover Image */}
+            <View style={styles.field}>
+              <Text style={styles.label}>Cover Image</Text>
+              {coverUri || coverStorageId ? (
+                <View style={styles.coverPreviewContainer}>
+                  <Image
+                    source={{ uri: coverUri || coverStorageId }}
+                    style={styles.coverPreviewImage}
+                    resizeMode="cover"
+                  />
+                  <View style={styles.coverPreviewOverlay}>
+                    <TouchableOpacity
+                      style={styles.coverActionBtn}
+                      onPress={pickCoverImage}
+                      accessibilityRole="button"
+                      accessibilityLabel="Change cover image"
+                    >
+                      <Ionicons name="camera" size={15} color="#fff" />
+                      <Text style={styles.coverActionBtnText}>Change</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[styles.coverActionBtn, styles.coverRemoveBtn]}
+                      onPress={() => {
+                        setCoverUri(null);
+                        setCoverStorageId(undefined);
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel="Remove cover image"
+                    >
+                      <Ionicons name="trash" size={15} color="#fff" />
+                      <Text style={styles.coverActionBtnText}>Remove</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              ) : (
+                <TouchableOpacity
+                  style={styles.coverPlaceholder}
+                  onPress={pickCoverImage}
+                  activeOpacity={0.8}
+                  accessibilityRole="button"
+                  accessibilityLabel="Upload cover image"
+                >
+                  <Ionicons name="image-outline" size={26} color={Colors.textMuted} />
+                  <Text style={styles.coverPlaceholderText}>Upload Cover Image (16:9)</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+
             {/* Name */}
             <View style={styles.field}>
               <Text style={styles.label}>Circle Name *</Text>
@@ -176,6 +303,23 @@ export default function CircleSettingsScreen() {
                 onChangeText={setName}
                 maxLength={60}
                 accessibilityLabel="Circle name"
+              />
+            </View>
+
+            {/* Subtitle / Tagline */}
+            <View style={styles.field}>
+              <View style={styles.labelRow}>
+                <Text style={styles.label}>Subtitle / Tagline (optional)</Text>
+                <Text style={styles.charCountText}>{subtitle.length}/60</Text>
+              </View>
+              <TextInput
+                style={styles.input}
+                placeholder="e.g. Primary Health Care"
+                placeholderTextColor={Colors.textMuted}
+                value={subtitle}
+                onChangeText={setSubtitle}
+                maxLength={60}
+                accessibilityLabel="Circle subtitle"
               />
             </View>
 
@@ -242,6 +386,18 @@ export default function CircleSettingsScreen() {
               />
             </View>
 
+            {/* Categories (Multi-select) */}
+            <View style={styles.field}>
+              <CategoryMultiSelect
+                selectedCategories={selectedCategories}
+                selectedCategoryIds={selectedCategoryIds}
+                onCategoriesChange={(cats, ids) => {
+                  setSelectedCategories(cats);
+                  if (ids) setSelectedCategoryIds(ids);
+                }}
+              />
+            </View>
+
             {/* Tags */}
             <View style={styles.field}>
               <Text style={styles.label}>Tags (comma-separated)</Text>
@@ -253,6 +409,32 @@ export default function CircleSettingsScreen() {
                 placeholderTextColor={Colors.textMuted}
                 accessibilityLabel="Tags"
               />
+            </View>
+
+            {/* What you will find here (Features Offered) */}
+            <View style={styles.field}>
+              <Text style={styles.label}>What you will find here (Features Offered)</Text>
+              <Text style={styles.fieldSubtext}>Select the offerings available in this circle:</Text>
+              <View style={styles.featuresChipGrid}>
+                {STANDARD_FEATURES.map((feat) => {
+                  const isSelected = selectedFeatures.includes(feat);
+                  return (
+                    <TouchableOpacity
+                      key={feat}
+                      style={[styles.featureChip, isSelected && styles.featureChipActive]}
+                      onPress={() => toggleFeature(feat)}
+                      activeOpacity={0.8}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: isSelected }}
+                    >
+                      <View style={[styles.featureDot, isSelected && styles.featureDotActive]} />
+                      <Text style={[styles.featureChipText, isSelected && styles.featureChipTextActive]}>
+                        {feat}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
             </View>
 
             {/* Invite code (private circles) */}
@@ -412,6 +594,111 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     paddingBottom: 12,
     textAlignVertical: "top",
+  },
+
+  labelRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  charCountText: {
+    fontSize: 11,
+    color: Colors.textMuted,
+  },
+  fieldSubtext: {
+    fontSize: 12,
+    color: Colors.textMuted,
+    marginBottom: 4,
+  },
+  coverPlaceholder: {
+    height: 120,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: Colors.borderDefault,
+    borderStyle: "dashed",
+    backgroundColor: Colors.bgElevated,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+  },
+  coverPlaceholderText: {
+    fontSize: 13,
+    color: Colors.textMuted,
+    fontWeight: "500",
+  },
+  coverPreviewContainer: {
+    height: 140,
+    borderRadius: 12,
+    overflow: "hidden",
+    position: "relative",
+    borderWidth: 1.5,
+    borderColor: Colors.borderDefault,
+  },
+  coverPreviewImage: {
+    width: "100%",
+    height: "100%",
+  },
+  coverPreviewOverlay: {
+    position: "absolute",
+    bottom: 8,
+    right: 8,
+    flexDirection: "row",
+    gap: 8,
+  },
+  coverActionBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: "rgba(0, 18, 51, 0.85)",
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  coverActionBtnText: {
+    fontSize: 12,
+    color: "#fff",
+    fontWeight: "600",
+  },
+  coverRemoveBtn: {
+    backgroundColor: "rgba(214, 10, 29, 0.85)",
+  },
+  featuresChipGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  featureChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 20,
+    backgroundColor: Colors.bgElevated,
+    borderWidth: 1,
+    borderColor: Colors.borderDefault,
+  },
+  featureChipActive: {
+    backgroundColor: "rgba(0, 230, 0, 0.12)",
+    borderColor: "#00E600",
+  },
+  featureDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: Colors.textMuted,
+  },
+  featureDotActive: {
+    backgroundColor: "#00E600",
+  },
+  featureChipText: {
+    fontSize: 12,
+    fontWeight: "500",
+    color: Colors.textSecondary,
+  },
+  featureChipTextActive: {
+    color: Colors.textPrimary,
+    fontWeight: "600",
   },
 
   readOnlyCard: {

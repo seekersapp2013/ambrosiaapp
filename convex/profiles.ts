@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { getAuthUserId } from "@convex-dev/auth/server";
+import { getUserActiveRoles } from "./moderationHelpers";
 
 // Check if username is available (also checks signupPending for in-flight registrations)
 export const checkUsernameAvailability = query({
@@ -258,7 +259,7 @@ export const getProfileByUsername = query({
   },
 });
 
-// Get profile by user ID
+// Get profile by user ID (enriched with stats, subscriber info, and viewer follow status)
 export const getProfileByUserId = query({
   args: { userId: v.id("users") },
   handler: async (ctx, args) => {
@@ -267,13 +268,94 @@ export const getProfileByUserId = query({
       .withIndex("by_userId", (q) => q.eq("userId", args.userId))
       .first();
 
-    if (!profile) return null;
-
     const user = await ctx.db.get(args.userId);
+    if (!profile && !user) return null;
+
+    // Resolve avatar URL
+    const rawAvatar = profile?.avatar;
+    const avatarUrl = rawAvatar
+      ? (rawAvatar.startsWith("http")
+          ? rawAvatar
+          : await ctx.storage.getUrl(rawAvatar).catch(() => null))
+      : null;
+
+    // Get subscriber / provider credentials if this user is a practitioner
+    const subscriber = await ctx.db
+      .query("bookingSubscribers")
+      .withIndex("by_user", (q) => q.eq("userId", args.userId))
+      .first();
+
+    // Stats
+    const articleCount = await ctx.db
+      .query("articles")
+      .withIndex("by_author", (q) => q.eq("authorId", args.userId))
+      .filter((q) => q.eq(q.field("status"), "PUBLISHED"))
+      .collect()
+      .then((a) => a.length);
+
+    const reelCount = await ctx.db
+      .query("reels")
+      .withIndex("by_author", (q) => q.eq("authorId", args.userId))
+      .collect()
+      .then((r) => r.length);
+
+    const followers = await ctx.db
+      .query("follows")
+      .withIndex("by_following", (q) => q.eq("followingId", args.userId))
+      .collect();
+    const followersCount = followers.length;
+
+    const following = await ctx.db
+      .query("follows")
+      .withIndex("by_follower", (q) => q.eq("followerId", args.userId))
+      .collect();
+    const followingCount = following.length;
+
+    // Check if the viewing user follows this user
+    const viewerId = await getAuthUserId(ctx);
+    let isFollowing = false;
+    if (viewerId && viewerId !== args.userId) {
+      const existingFollow = await ctx.db
+        .query("follows")
+        .withIndex("by_follower", (q) => q.eq("followerId", viewerId))
+        .filter((q) => q.eq(q.field("followingId"), args.userId))
+        .first();
+      isFollowing = !!existingFollow;
+    }
+
+    // Roles (e.g. Doctor, Admin, etc.)
+    const userRoles = await getUserActiveRoles(ctx, args.userId).catch(() => []);
 
     return {
-      ...profile,
-      user,
+      userId: args.userId,
+      name: profile?.name || user?.name || "Healthcare Provider",
+      username: profile?.username || null,
+      bio: profile?.bio || subscriber?.aboutUser || null,
+      avatar: avatarUrl || profile?.avatar || null,
+      phoneNumber: profile?.phoneNumber || null,
+      detectedCountry: profile?.detectedCountry || null,
+      interests: profile?.interests || subscriber?.specialtiesList || subscriber?.categories || null,
+      user: {
+        email: user?.email || null,
+      },
+      subscriber: subscriber
+        ? {
+            jobTitle: subscriber.jobTitle,
+            specialization: subscriber.specialization,
+            sessionPrice: subscriber.sessionPrice,
+            sessionCurrency: subscriber.sessionCurrency,
+            practiceLocation: subscriber.practiceLocation,
+            aboutUser: subscriber.aboutUser,
+          }
+        : null,
+      stats: {
+        articles: articleCount,
+        reels: reelCount,
+        followers: followersCount,
+        following: followingCount,
+      },
+      isFollowing,
+      roles: userRoles,
     };
   },
 });
