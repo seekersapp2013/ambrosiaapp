@@ -29,6 +29,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
 import { AppBackground } from "@/components/AppBackground";
+import { TopNav } from "@/components/TopNav";
 import { MobileCard } from "@/components/MobileCard";
 import { LoadingSpinner } from "@/components/stream/LoadingSpinner";
 import { EmptyState } from "@/components/stream/EmptyState";
@@ -330,17 +331,18 @@ export default function ArticleViewerScreen() {
         showsVerticalScrollIndicator={false}
       >
         <MobileCard>
+          <TopNav showBackButton={false} feedLabel="ARTICLE" />
           {/* ── Nav bar ────────────────────────────────────────── */}
-          <View style={[styles.navBar, { borderBottomColor: C.isDark ? C.redBorder : 'rgba(198,34,41,0.35)', backgroundColor: C.isDark ? C.bgSurface : '#0F0F1E' }]}>
+          <View style={[styles.navBar, { borderBottomColor: "rgba(85, 158, 253, 0.35)", backgroundColor: "transparent" }]}>
             <TouchableOpacity
               style={styles.backBtn}
               onPress={() => history.goBack(router)}
               accessibilityRole="button"
               accessibilityLabel="Go back"
             >
-              <Ionicons name="arrow-back" size={22} color={C.isDark ? C.textSecondary : '#D1D5DB'} />
+              <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
             </TouchableOpacity>
-            <Text style={[styles.navTitle, { color: C.isDark ? C.textSecondary : '#FFFFFF' }]} numberOfLines={1}>Article</Text>
+            <Text style={[styles.navTitle, { color: "#FFFFFF" }]} numberOfLines={1}>Article</Text>
             <View style={{ width: 40 }} />
           </View>
 

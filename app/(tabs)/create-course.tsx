@@ -24,6 +24,7 @@ import { useRouter } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
 import { api } from "@/convex/_generated/api";
 import { AppBackground } from "@/components/AppBackground";
+import { TopNav } from "@/components/TopNav";
 import { MobileCard } from "@/components/MobileCard";
 import { Colors } from "@/constants/Colors";
 import { useNavigationHistory } from "@/context/NavigationHistoryContext";
@@ -177,6 +178,7 @@ export default function CreateCourseScreen() {
         showsVerticalScrollIndicator={false}
       >
         <MobileCard>
+          <TopNav showBackButton={false} feedLabel="LEARN" />
           {/* Header */}
           <View style={styles.header}>
             <TouchableOpacity
@@ -185,7 +187,7 @@ export default function CreateCourseScreen() {
               accessibilityRole="button"
               accessibilityLabel="Cancel"
             >
-              <Ionicons name="close" size={22} color={Colors.textMuted} />
+              <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
             </TouchableOpacity>
             <Text style={styles.headerTitle}>Create Course</Text>
             <View style={{ width: 40 }} />

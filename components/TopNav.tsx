@@ -29,25 +29,48 @@ import { useNavigationHistory } from "@/context/NavigationHistoryContext";
 
 // ─── Segment → human-readable label map ──────────────────────────────────────
 const SEGMENT_LABELS: Record<string, string> = {
-  "for-you":        "FOR YOU",
-  wallet:           "WALLET",
-  learn:            "LEARN",
-  circle:           "CIRCLES",
-  profile:          "PROFILE",
-  booking:          "BOOKING",
-  community:        "COMMUNITY",
-  notification:     "NOTIFICATIONS",
-  "write-article":  "WRITE ARTICLE",
-  "write-reel":     "CREATE PULSE",
-  "article-viewer": "ARTICLE",
-  "reel-viewer":    "PULSE",
-  "circle-detail":  "CIRCLES",
-  "circle-chat":    "CHAT",
+  "for-you":                "FOR YOU",
+  home:                     "FOR YOU",
+  pulse:                    "PULSE",
+  wallet:                   "WALLET",
+  deposit:                  "WALLET",
+  withdraw:                 "WALLET",
+  transfer:                 "WALLET",
+  "bank-transfer":          "WALLET",
+  ManageBankAccountsScreen: "WALLET",
+  learn:                    "LEARN",
+  "course-viewer":          "LEARN",
+  "create-course":          "LEARN",
+  "edit-course":            "LEARN",
+  "course-content-manager": "LEARN",
+  circle:                   "CIRCLES",
+  "create-circle":          "CIRCLES",
+  "circle-detail":          "CIRCLES",
+  "circle-chat":            "CIRCLES",
+  "circle-members":         "CIRCLES",
+  "circle-settings":        "CIRCLES",
+  "circle-events":          "CIRCLES",
+  profile:                  "PROFILE",
+  booking:                  "BOOKING",
+  community:                "COMMUNITY",
+  notification:             "NOTIFICATIONS",
+  "write-article":          "WRITE ARTICLE",
+  "write-reel":             "CREATE PULSE",
+  "article-viewer":         "ARTICLE",
+  "reel-viewer":            "PULSE",
+  "reel-comments":          "PULSE",
+  admin:                    "ADMIN",
 };
 
 function useRouteTitle(): string {
-  const segments = useSegments();
-  const last = [...segments].reverse().find((s) => !s.startsWith("("));
+  const segments = useSegments() as string[];
+  if (segments.some((s) => s === "booking")) {
+    return "BOOKING";
+  }
+  if (segments.some((s) => s === "notification")) {
+    return "NOTIFICATIONS";
+  }
+  const last = [...segments].reverse().find((s) => !s.startsWith("(") && s !== "index");
   if (!last) return "AMBROSIA";
   return (
     SEGMENT_LABELS[last] ??
@@ -105,9 +128,8 @@ export function TopNav({
     profile?.avatar ? { storageId: profile.avatar } : "skip"
   );
 
-  const hasHistory = history.stackDepth > 0;
-  const shouldShowBack = showBackButton ?? hasHistory;
-  const handleBack = onBack ?? (() => (hasHistory ? history.goBack(router) : router.back()));
+  const shouldShowBack = showBackButton === true;
+  const handleBack = onBack ?? (() => history.goBack(router));
   const firstName = (viewer?.displayName ?? viewer?.name ?? viewer?.username ?? "")
     .trim()
     .split(/\s+/)[0];
@@ -180,7 +202,6 @@ export function TopNav({
         {!hideNotifications && (
           <TouchableOpacity
             onPress={() => {
-              history.push("/(tabs)/for-you");
               router.push("/(tabs)/notification");
             }}
             style={styles.iconBtn}
@@ -202,7 +223,6 @@ export function TopNav({
         {!hideProfile && (
           <TouchableOpacity
             onPress={() => {
-              history.push("/(tabs)/for-you");
               (router.push as any)("/(tabs)/profile");
             }}
             style={styles.avatarBtn}

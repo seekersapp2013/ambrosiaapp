@@ -70,7 +70,7 @@ export default function EventDetailScreen() {
   if (event === undefined) {
     return (
       <AppBackground>
-        <ScreenHeader title="Event" onBack={() => router.back()} />
+        <ScreenHeader title="Event" backFallback="/(tabs)/booking" />
         <View style={styles.center}>
           <ActivityIndicator size="large" color={Colors.actionPrimary} />
         </View>
@@ -81,12 +81,12 @@ export default function EventDetailScreen() {
   if (!event) {
     return (
       <AppBackground>
-        <ScreenHeader title="Event" onBack={() => router.back()} />
+        <ScreenHeader title="Event" backFallback="/(tabs)/booking" />
         <MobileCard>
           <View style={styles.center}>
             <Ionicons name="alert-circle-outline" size={48} color={Colors.statusDanger} />
             <Text style={styles.errorText}>Event not found</Text>
-            <SecondaryButton label="Go Back" onPress={() => router.back()} style={{ marginTop: spacing.space4 }} />
+            <SecondaryButton label="Go Back" onPress={() => router.replace("/(tabs)/booking" as any)} style={{ marginTop: spacing.space4 }} />
           </View>
         </MobileCard>
       </AppBackground>
@@ -99,7 +99,7 @@ export default function EventDetailScreen() {
 
   return (
     <AppBackground>
-      <ScreenHeader title="Event Details" onBack={() => router.back()} />
+      <ScreenHeader title="Event Details" backFallback="/(tabs)/booking" />
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
         <MobileCard>
           {/* Header */}

@@ -1,17 +1,22 @@
 /**
  * Ambrosia Design System — Screen Header
- * Phase 7: Top navigation bar, 56px height
- * Accessibility: Phase 21
  *
- * When `onBack` is not provided the header uses history.goBack() so that
- * the user is always returned to the actual previous screen rather than
- * whatever tab the Tabs navigator last focused.
+ * Implements the unified sub-screen header architecture across all internal screens:
+ * - Renders `<TopNav showBackButton={false} />` at the top so the Ambrosia logo,
+ *   Welcome greeting, centered electric-green section label (`FOR YOU`, `LEARN`,
+ *   `CIRCLES`, `WALLET`, `BOOKING`, `NOTIFICATIONS`), and right utility icons
+ *   remain consistent across the entire app.
+ * - Directly below `TopNav`, renders the clean `← {Title}` back row (and optional
+ *   `trailing` actions) aligned with the 460px max-width content column.
+ * - Uses `history.goBack(router, backFallback)` when `onBack` is not provided so
+ *   tapping back always returns to the actual previous screen.
  */
 
 import React from 'react';
 import {
   View,
   Text,
+  TouchableOpacity,
   StyleSheet,
   type StyleProp,
   type ViewStyle,
@@ -20,11 +25,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useColors } from '@/hooks/useColors';
-import { typeScale } from '@/tokens/typography';
 import { spacing } from '@/tokens/spacing';
-import { elevation } from '@/tokens/shadows';
 import { zIndex } from '@/tokens/zIndex';
-import { IconButton } from './Button';
+import { TopNav } from '@/components/TopNav';
 import { useNavigationHistory } from '@/context/NavigationHistoryContext';
 
 interface ScreenHeaderProps {
@@ -35,66 +38,76 @@ interface ScreenHeaderProps {
   trailing?: React.ReactNode;
   transparent?: boolean;
   style?: StyleProp<ViewStyle>;
+  /** Optional override for the centered electric green label in TopNav */
+  feedLabel?: string;
 }
 
 export function ScreenHeader({
   title,
   onBack,
-  backFallback = '/(tabs)/for-you',
+  backFallback,
   trailing,
   transparent = false,
   style,
+  feedLabel,
 }: ScreenHeaderProps) {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const history = useNavigationHistory();
-  const C = useColors();
 
-  // Screen headers always use dark surface in light mode for contrast
-  const headerBg = C.isDark ? C.bgBase : '#0F0F1E';
-  const headerTextColor = C.isDark ? C.textPrimary : '#FFFFFF';
-  const headerIconColor = C.isDark ? C.iconPrimary : '#D1D5DB';
-
-  // Determine the back handler:
-  // 1. Use the explicitly provided onBack if given.
-  // 2. Otherwise, use history.goBack() so we always return to the real previous screen.
   const handleBack = onBack ?? (() => history.goBack(router, backFallback));
 
-  return (
-    <View
-      style={[
-        styles.header,
-        { paddingTop: insets.top + 8, minHeight: 56 + insets.top, backgroundColor: headerBg },
-        !transparent && elevation.elevation1,
-        transparent && styles.transparent,
-        { zIndex: zIndex.header },
-        style,
-      ]}
-    >
-      {/* Left — back button */}
-      <View style={styles.side}>
-        <IconButton
-          icon={
-            <Ionicons name="chevron-back" size={24} color={headerIconColor} />
-          }
-          onPress={handleBack}
-          accessibilityLabel="Go back"
-          size={36}
-        />
+  if (transparent) {
+    return (
+      <View
+        style={[
+          styles.transparentHeader,
+          { paddingTop: Math.max(insets.top, 10) + 4, zIndex: zIndex.header },
+          style,
+        ]}
+      >
+        <View style={styles.subHeaderInner}>
+          <TouchableOpacity
+            onPress={handleBack}
+            style={styles.backRow}
+            activeOpacity={0.75}
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
+          >
+            <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
+            {title ? (
+              <Text style={styles.subHeaderTitle} numberOfLines={1} allowFontScaling={false}>
+                {title}
+              </Text>
+            ) : null}
+          </TouchableOpacity>
+          {trailing ? <View style={styles.trailingWrap}>{trailing}</View> : null}
+        </View>
       </View>
+    );
+  }
 
-      {/* Center — title */}
-      {title ? (
-        <Text style={[styles.title, { color: headerTextColor }]} numberOfLines={1} allowFontScaling={false}>
-          {title}
-        </Text>
-      ) : (
-        <View style={styles.titlePlaceholder} />
-      )}
-
-      {/* Right — trailing action */}
-      <View style={[styles.side, styles.sideRight]}>
-        {trailing ?? null}
+  return (
+    <View style={[styles.wrapper, { zIndex: zIndex.header }, style]}>
+      <TopNav showBackButton={false} feedLabel={feedLabel} />
+      <View style={styles.subHeaderBar}>
+        <View style={styles.subHeaderInner}>
+          <TouchableOpacity
+            onPress={handleBack}
+            style={styles.backRow}
+            activeOpacity={0.75}
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
+          >
+            <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
+            {title ? (
+              <Text style={styles.subHeaderTitle} numberOfLines={1} allowFontScaling={false}>
+                {title}
+              </Text>
+            ) : null}
+          </TouchableOpacity>
+          {trailing ? <View style={styles.trailingWrap}>{trailing}</View> : null}
+        </View>
       </View>
     </View>
   );
@@ -107,7 +120,7 @@ interface ProgressBarProps {
   step: number;
   total: number;
   style?: StyleProp<ViewStyle>;
-  /** Override the fill color (default: actionPrimary). */
+  /** Override the fill color (default: #2CE51A). */
   fillColor?: string;
   /** Override the track color (default: theme-aware subtle). */
   trackColor?: string;
@@ -117,8 +130,8 @@ export function WizardProgressBar({ step, total, style, fillColor, trackColor }:
   const C = useColors();
   const pct = Math.min(step / total, 1);
 
-  const track = trackColor ?? (C.isDark ? 'rgba(255,255,255,0.10)' : 'rgba(0,0,0,0.08)');
-  const fill = fillColor ?? C.actionPrimary;
+  const track = trackColor ?? (C.isDark ? 'rgba(85, 158, 253, 0.22)' : 'rgba(0,0,0,0.08)');
+  const fill = fillColor ?? '#2CE51A';
 
   return (
     <View style={[styles.progressTrack, { backgroundColor: track }, style]}>
@@ -128,35 +141,51 @@ export function WizardProgressBar({ step, total, style, fillColor, trackColor }:
 }
 
 const styles = StyleSheet.create({
-  header: {
+  wrapper: {
+    backgroundColor: 'transparent',
+    width: '100%',
+  },
+  subHeaderBar: {
+    width: '100%',
+    paddingHorizontal: 18,
+    paddingTop: 4,
+    paddingBottom: 10,
+  },
+  subHeaderInner: {
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'center',
-    paddingBottom: 10,
-    paddingHorizontal: spacing.screenPaddingH,
+    justifyContent: 'space-between',
+    gap: 12,
   },
-  transparent: {
+  backRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 4,
+    flexShrink: 1,
+  },
+  subHeaderTitle: {
+    fontFamily: 'Roboto_500Medium',
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#FFFFFF',
+  },
+  trailingWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  transparentHeader: {
     backgroundColor: 'transparent',
     position: 'absolute',
     top: 0,
     left: 0,
     right: 0,
-  },
-  side: {
-    width: 40,
-    alignItems: 'flex-start',
-    justifyContent: 'center',
-  },
-  sideRight: {
-    alignItems: 'flex-end',
-  },
-  title: {
-    flex: 1,
-    ...typeScale.headingMD,
-    fontWeight: '700',
-    textAlign: 'center',
-  },
-  titlePlaceholder: {
-    flex: 1,
+    paddingHorizontal: 18,
+    paddingBottom: 10,
   },
   // Progress bar
   progressTrack: {

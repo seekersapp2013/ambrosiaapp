@@ -17,6 +17,14 @@ export const getFileUrl = query({
   args: { storageId: v.optional(v.string()) },
   handler: async (ctx, args) => {
     if (!args.storageId) return null;
+    if (
+      args.storageId.startsWith("http://") ||
+      args.storageId.startsWith("https://") ||
+      args.storageId.startsWith("data:") ||
+      args.storageId.startsWith("file:")
+    ) {
+      return args.storageId;
+    }
     try {
       const url = await ctx.storage.getUrl(args.storageId);
       console.log('Generated file URL:', { storageId: args.storageId, url });

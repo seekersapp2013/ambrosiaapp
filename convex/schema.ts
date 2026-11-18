@@ -147,6 +147,8 @@ export default defineSchema({
     practiceLocation: v.optional(v.string()), // Hospital / Clinic / Medical centre name
     languages: v.optional(v.array(v.string())), // Languages spoken e.g. ["English", "Yoruba"]
     specialtiesList: v.optional(v.array(v.string())), // Multiple specialties list
+    certifications: v.optional(v.array(v.string())), // Provider-listed certifications e.g. ["Certified Strength & Rehab Coach"]
+    isAmbrosiaCertified: v.optional(v.boolean()), // Admin-verified Ambrosia Certified status
     averageRating: v.optional(v.number()), // Aggregated rating 1.0 - 5.0
     createdAt: v.number(),
     updatedAt: v.optional(v.number())
@@ -564,6 +566,8 @@ export default defineSchema({
     practiceLocation: v.optional(v.string()), // Hospital / Clinic / Medical centre name
     languages: v.optional(v.array(v.string())), // Languages spoken e.g. ["English", "Yoruba"]
     specialtiesList: v.optional(v.array(v.string())), // Multiple specialties list
+    certifications: v.optional(v.array(v.string())), // Provider-listed certifications e.g. ["Certified Strength & Rehab Coach"]
+    isAmbrosiaCertified: v.optional(v.boolean()), // Admin-verified Ambrosia Certified status
     averageRating: v.optional(v.number()), // Aggregated rating 1.0 - 5.0
     createdAt: v.number(),
     updatedAt: v.optional(v.number())

@@ -216,7 +216,36 @@ export const sendBookingApprovalNotification = internalMutation({
                 sessionDetails: args.sessionDetails
             },
             createdAt: Date.now()
-        });
+        });
+
+        // Also notify provider when booking is confirmed so both parties receive confirmation
+        if (args.approved) {
+            const clientProfile = await ctx.db
+                .query("profiles")
+                .withIndex("by_userId", (q) => q.eq("userId", booking.clientId))
+                .first();
+            const clientName = clientProfile?.name || clientProfile?.username || "Client";
+
+            await ctx.db.insert("notifications", {
+                userId: booking.providerId,
+                type: BOOKING_NOTIFICATION_TYPES.BOOKING_CONFIRMED,
+                title: "Booking Confirmed!",
+                message: `Your session with ${clientName} on ${sessionDate} at ${sessionTime} is confirmed.`,
+                category: "booking",
+                priority: "high",
+                isRead: false,
+                actorUserId: booking.clientId,
+                metadata: {
+                    bookingId: booking._id,
+                    clientId: booking.clientId,
+                    sessionDate: booking.sessionDate,
+                    sessionTime: booking.sessionTime,
+                    clientName,
+                    approved: true,
+                },
+                createdAt: Date.now()
+            });
+        }
 
         return true;
     }

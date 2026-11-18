@@ -33,6 +33,7 @@ import { VideoView, useVideoPlayer } from "expo-video";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppBackground } from "@/components/AppBackground";
+import { TopNav } from "@/components/TopNav";
 import { AppLoader } from "@/components/AppLoader";
 import { MobileCard } from "@/components/MobileCard";
 import { Colors } from "@/tokens/colors";
@@ -265,8 +266,9 @@ function WriteReelContent() {
   return (
     <AppBackground style={styles.root}>
       <MobileCard style={styles.formCard} containerStyle={styles.formCardContainer}>
+        <TopNav showBackButton={false} feedLabel="CREATE PULSE" />
         {/* ── Screen header ──────────────────────────────────────────── */}
-        <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
+        <View style={styles.header}>
           <TouchableOpacity
             onPress={handleBack}
             style={styles.headerBtn}
@@ -274,7 +276,7 @@ function WriteReelContent() {
             accessibilityRole="button"
             accessibilityLabel={step === 1 ? "Cancel" : "Back"}
           >
-            <Ionicons name="chevron-back" size={24} color={Colors.iconPrimary} />
+            <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
           </TouchableOpacity>
           <Text style={styles.headerTitle} allowFontScaling={false}>Create Pulse</Text>
           <View style={styles.headerBtn} />

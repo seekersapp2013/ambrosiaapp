@@ -45,22 +45,20 @@ interface BaseInputProps extends Omit<TextInputProps, 'style'> {
 // ─────────────────────────────────────────────────────────────────────────────
 function getBorderColor(state: InputState, C: ReturnType<typeof useColors>): string {
   switch (state) {
-    case 'focused':  return 'rgba(208, 12, 12, 0.45)';
-    case 'error':    return '#D00C0C';
+    case 'focused':  return '#559EFD';
+    case 'error':    return '#EF4444';
     case 'disabled':
-    case 'readonly': return 'rgba(255, 255, 255, 0.12)';
+    case 'readonly': return 'rgba(85, 158, 253, 0.28)';
     default:         return 'transparent';
   }
 }
 
 function getBgColor(state: InputState, C: ReturnType<typeof useColors>): string {
   switch (state) {
-    // Keep the same light fill for default, focused, and filled matching Figma specs (#D6DCE5).
-    // Error fill uses the light-pink design-spec color (#FFAAA6); disabled uses elevated dark surface.
     case 'error':    return '#FFAAA6';   // Exact Figma error light-pink/salmon fill (#FFAAA6)
     case 'disabled':
-    case 'readonly': return C.bgElevated;     // dark elevated (#0E2963)
-    default:         return '#D6DCE5';        // Exact Figma smooth light-gray fill (#D6DCE5)
+    case 'readonly': return C.bgElevated;     // dark elevated (#10357E)
+    default:         return '#FFFFFF';        // Crisp white fill matching Wallet & Profile design
   }
 }
 
@@ -538,8 +536,10 @@ const styles = StyleSheet.create({
 
   // Search
   searchContainer: {
-    height: 48,
-    borderRadius: radius.radiusFull,
+    height: 44,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(85, 158, 253, 0.45)',
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: spacing.space4,

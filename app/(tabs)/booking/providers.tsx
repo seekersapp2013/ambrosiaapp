@@ -16,6 +16,7 @@ import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { AppBackground } from "@/components/AppBackground";
 import { TopNav } from "@/components/TopNav";
+import { useNavigationHistory } from "@/context/NavigationHistoryContext";
 import { useTabBarHeight } from "@/utils/useDeviceClass";
 import {
   ProviderFilters,
@@ -49,6 +50,7 @@ function extractExperience(aboutUser?: string, fallbackJobTitle?: string): strin
 
 export default function ProvidersScreen() {
   const router = useRouter();
+  const history = useNavigationHistory();
   const tabBarHeight = useTabBarHeight();
   const { q, specialization, conditions } = useLocalSearchParams<{
     q?: string;
@@ -127,14 +129,10 @@ export default function ProvidersScreen() {
       : activeSpecialty;
 
   const handleBack = () => {
-    if (specialization) {
-      router.replace({
-        pathname: "/(tabs)/booking/categories",
-        params: { specialty: specialization },
-      } as any);
-    } else {
-      router.replace("/(tabs)/booking" as any);
-    }
+    const fallback = specialization
+      ? `/(tabs)/booking/categories?specialty=${encodeURIComponent(specialization)}`
+      : "/(tabs)/booking";
+    history.goBack(router, fallback);
   };
 
   return (

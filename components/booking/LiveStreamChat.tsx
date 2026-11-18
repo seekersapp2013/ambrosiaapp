@@ -1,6 +1,7 @@
 /**
  * LiveStreamChat
- * Slide-up real-time chat panel anchored inside the live stream screen.
+ * Slide-up real-time chat panel anchored inside the live stream screen,
+ * styled in the Ambrosia Navy Health theme.
  * Subscribes to streamComments via Convex real-time query.
  */
 
@@ -20,10 +21,7 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { useQuery, useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
-import { Colors } from "@/tokens/colors";
-import { typeScale } from "@/tokens/typography";
 import { spacing } from "@/tokens/spacing";
-import { radius } from "@/tokens/radius";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface LiveStreamChatProps {
@@ -35,7 +33,7 @@ interface LiveStreamChatProps {
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 function timeAgo(ts: number): string {
   const diff = Math.floor((Date.now() - ts) / 1000);
-  if (diff < 60)  return `${diff}s`;
+  if (diff < 60) return `${diff}s`;
   if (diff < 3600) return `${Math.floor(diff / 60)}m`;
   return `${Math.floor(diff / 3600)}h`;
 }
@@ -76,7 +74,7 @@ export function LiveStreamChat({ bookingId, visible, onClose }: LiveStreamChatPr
   const [sending, setSending] = useState(false);
   const flatListRef = useRef<FlatList>(null);
 
-  const slideAnim = useRef(new Animated.Value(320)).current;
+  const slideAnim = useRef(new Animated.Value(340)).current;
 
   // Convex real-time subscription
   const comments = useQuery(
@@ -88,7 +86,7 @@ export function LiveStreamChat({ bookingId, visible, onClose }: LiveStreamChatPr
   // Slide in/out animation
   useEffect(() => {
     Animated.spring(slideAnim, {
-      toValue: visible ? 0 : 320,
+      toValue: visible ? 0 : 340,
       useNativeDriver: true,
       damping: 20,
       stiffness: 200,
@@ -115,7 +113,7 @@ export function LiveStreamChat({ bookingId, visible, onClose }: LiveStreamChatPr
       });
       setText("");
     } catch {
-      // silently ignore — user can retry
+      // user can retry
     } finally {
       setSending(false);
     }
@@ -132,14 +130,20 @@ export function LiveStreamChat({ bookingId, visible, onClose }: LiveStreamChatPr
       <View style={styles.panelHeader}>
         <View style={styles.panelHandleBar} />
         <View style={styles.panelHeaderRow}>
-          <Text style={styles.panelTitle} allowFontScaling={false}>Live Chat</Text>
+          <View style={styles.panelTitleWrap}>
+            <Ionicons name="chatbubbles" size={16} color="#00E600" />
+            <Text style={styles.panelTitle} allowFontScaling={false}>
+              Live Session Chat
+            </Text>
+          </View>
           <TouchableOpacity
             onPress={onClose}
+            style={styles.closeBtn}
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             accessibilityRole="button"
             accessibilityLabel="Close chat"
           >
-            <Ionicons name="close" size={20} color={Colors.iconSecondary} />
+            <Ionicons name="close" size={18} color="#FFFFFF" />
           </TouchableOpacity>
         </View>
       </View>
@@ -147,13 +151,13 @@ export function LiveStreamChat({ bookingId, visible, onClose }: LiveStreamChatPr
       {/* Messages */}
       {comments === undefined ? (
         <View style={styles.loadingWrap}>
-          <ActivityIndicator color={Colors.actionPrimary} size="small" />
+          <ActivityIndicator color="#559EFD" size="small" />
         </View>
       ) : comments.length === 0 ? (
         <View style={styles.emptyWrap}>
-          <Ionicons name="chatbubble-outline" size={28} color={Colors.iconDisabled} />
+          <Ionicons name="chatbubble-ellipses-outline" size={30} color="#559EFD" />
           <Text style={styles.emptyText} allowFontScaling={false}>
-            No messages yet. Say hello!
+            No messages yet. Say hello to everyone in the stream!
           </Text>
         </View>
       ) : (
@@ -179,13 +183,13 @@ export function LiveStreamChat({ bookingId, visible, onClose }: LiveStreamChatPr
             style={styles.input}
             value={text}
             onChangeText={setText}
-            placeholder="Say something…"
-            placeholderTextColor={Colors.textDisabled}
+            placeholder="Write a message…"
+            placeholderTextColor="#64748B"
             returnKeyType="send"
             onSubmitEditing={handleSend}
             editable={!sending}
             maxLength={500}
-            selectionColor={Colors.actionPrimary}
+            selectionColor="#0B2253"
             accessibilityLabel="Chat message input"
             allowFontScaling={false}
           />
@@ -197,9 +201,9 @@ export function LiveStreamChat({ bookingId, visible, onClose }: LiveStreamChatPr
             accessibilityLabel="Send message"
           >
             {sending ? (
-              <ActivityIndicator size="small" color="#FFFFFF" />
+              <ActivityIndicator size="small" color="#001233" />
             ) : (
-              <Ionicons name="send" size={18} color="#FFFFFF" />
+              <Ionicons name="send" size={17} color="#001233" />
             )}
           </TouchableOpacity>
         </View>
@@ -212,43 +216,58 @@ export function LiveStreamChat({ bookingId, visible, onClose }: LiveStreamChatPr
 const styles = StyleSheet.create({
   panel: {
     position: "absolute",
-    bottom: 0,
-    left: 0,
-    right: 0,
+    bottom: 92,
+    left: 12,
+    right: 12,
     height: 320,
-    backgroundColor: "rgba(15,15,30,0.96)",
-    borderTopLeftRadius: radius.radius2XL,
-    borderTopRightRadius: radius.radius2XL,
-    borderTopWidth: 1,
-    borderTopColor: "rgba(255,255,255,0.10)",
+    backgroundColor: "rgba(11, 34, 83, 0.97)",
+    borderRadius: 16,
+    borderWidth: 1.5,
+    borderColor: "rgba(85, 158, 253, 0.55)",
     overflow: "hidden",
+    zIndex: 40,
   },
 
   // Header
   panelHeader: {
-    paddingHorizontal: spacing.space4,
-    paddingTop: spacing.space2,
-    paddingBottom: spacing.space2,
+    paddingHorizontal: 16,
+    paddingTop: 8,
+    paddingBottom: 10,
     borderBottomWidth: 1,
-    borderBottomColor: "rgba(255,255,255,0.07)",
+    borderBottomColor: "rgba(85, 158, 253, 0.28)",
+    backgroundColor: "rgba(0, 18, 51, 0.55)",
   },
   panelHandleBar: {
     width: 36,
     height: 4,
     borderRadius: 2,
-    backgroundColor: "rgba(255,255,255,0.18)",
+    backgroundColor: "rgba(85, 158, 253, 0.45)",
     alignSelf: "center",
-    marginBottom: spacing.space2,
+    marginBottom: 8,
   },
   panelHeaderRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
   },
+  panelTitleWrap: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
   panelTitle: {
-    ...typeScale.headingSM,
-    color: Colors.textPrimary,
+    fontFamily: "Roboto_700Bold",
+    fontSize: 14,
+    color: "#FFFFFF",
     fontWeight: "700",
+  },
+  closeBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: "#10357E",
+    alignItems: "center",
+    justifyContent: "center",
   },
 
   // Loading / empty
@@ -261,32 +280,37 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    gap: spacing.space2,
+    gap: 8,
+    paddingHorizontal: 24,
   },
   emptyText: {
-    ...typeScale.bodySM,
-    color: Colors.textDisabled,
+    fontFamily: "Roboto_400Regular",
+    fontSize: 12.5,
+    color: "#93C5FD",
+    textAlign: "center",
   },
 
   // List
   listContent: {
-    paddingHorizontal: spacing.space3,
-    paddingVertical: spacing.space2,
-    gap: spacing.space2,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    gap: 8,
   },
 
   // Comment row
   commentRow: {
     flexDirection: "row",
     alignItems: "flex-start",
-    gap: spacing.space2,
+    gap: 10,
     paddingVertical: 4,
   },
   commentAvatar: {
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: Colors.bgPrimaryMid,
+    backgroundColor: "#10357E",
+    borderWidth: 1,
+    borderColor: "#559EFD",
     alignItems: "center",
     justifyContent: "center",
     flexShrink: 0,
@@ -294,31 +318,36 @@ const styles = StyleSheet.create({
   commentAvatarText: {
     fontSize: 11,
     fontWeight: "700",
-    color: Colors.actionPrimary,
+    color: "#FFFFFF",
   },
   commentBody: {
     flex: 1,
+    backgroundColor: "rgba(16, 53, 126, 0.55)",
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
     gap: 2,
   },
   commentHeader: {
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "space-between",
     gap: spacing.space2,
   },
   commentName: {
-    ...typeScale.labelSM,
-    fontSize: 11,
-    color: Colors.textSecondary,
-    fontWeight: "600",
+    fontFamily: "Roboto_700Bold",
+    fontSize: 11.5,
+    color: "#93C5FD",
+    fontWeight: "700",
   },
   commentTime: {
-    fontSize: 9,
-    color: Colors.textDisabled,
+    fontSize: 10,
+    color: "#64748B",
   },
   commentContent: {
-    ...typeScale.bodySM,
-    fontSize: 12,
-    color: Colors.textPrimary,
+    fontFamily: "Roboto_400Regular",
+    fontSize: 12.5,
+    color: "#FFFFFF",
     lineHeight: 17,
   },
 
@@ -326,33 +355,32 @@ const styles = StyleSheet.create({
   inputRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing.space2,
-    paddingHorizontal: spacing.space3,
-    paddingVertical: spacing.space3,
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
     borderTopWidth: 1,
-    borderTopColor: "rgba(255,255,255,0.07)",
+    borderTopColor: "rgba(85, 158, 253, 0.28)",
+    backgroundColor: "#001233",
   },
   input: {
     flex: 1,
     height: 40,
-    backgroundColor: Colors.bgElevated,
-    borderRadius: radius.radiusFull,
-    paddingHorizontal: spacing.space4,
-    ...typeScale.bodySM,
-    color: Colors.textPrimary,
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.10)",
+    backgroundColor: "#FFFFFF",
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    fontSize: 13,
+    color: "#001233",
   },
   sendBtn: {
     width: 40,
     height: 40,
-    borderRadius: 20,
-    backgroundColor: Colors.actionPrimary,
+    borderRadius: 10,
+    backgroundColor: "#2CE51A",
     alignItems: "center",
     justifyContent: "center",
     flexShrink: 0,
   },
   sendBtnDisabled: {
-    backgroundColor: Colors.actionPrimaryDisabled,
+    opacity: 0.45,
   },
 });

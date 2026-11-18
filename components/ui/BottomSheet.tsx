@@ -58,9 +58,9 @@ export function BottomSheet({
   const isDialog = variant === 'dialog';
 
   // Header uses dark navy, body uses themed surface
-  const headerBg = '#0F0F1E';
+  const headerBg = '#0B2253';
   const headerText = '#FFFFFF';
-  const headerBorder = 'rgba(255,255,255,0.08)';
+  const headerBorder = 'rgba(85, 158, 253, 0.25)';
 
   // Sheet animation
   const translateY = useRef(new Animated.Value(600)).current;
@@ -247,7 +247,9 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
-    backgroundColor: '#0F0F1E',
+    backgroundColor: '#0B2253',
+    borderTopWidth: 1,
+    borderColor: 'rgba(85, 158, 253, 0.45)',
     borderTopLeftRadius: radius.radius2XL,
     borderTopRightRadius: radius.radius2XL,
     paddingHorizontal: spacing.screenPaddingH,

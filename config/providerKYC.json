@@ -49,6 +49,48 @@
           "scoreCategory": "qualifications",
           "dbTable": "bookingSubscribers",
           "dbField": "subSpecialty"
+        },
+        {
+          "id": "consultationModes",
+          "type": "multi-select",
+          "label": "Consultation Modes",
+          "required": true,
+          "options": [
+            { "value": "ONLINE", "label": "Online Consultation" },
+            { "value": "IN_PERSON", "label": "In-Person Consultation" }
+          ],
+          "validation": {
+            "message": "Select at least one consultation mode"
+          },
+          "dbTable": "bookingSubscribers",
+          "dbField": "consultationModes"
+        },
+        {
+          "id": "practiceLocation",
+          "type": "text",
+          "label": "Practice / Clinic Location",
+          "required": false,
+          "placeholder": "e.g. Pulse Performance Lab, Ikoyi",
+          "dbTable": "bookingSubscribers",
+          "dbField": "practiceLocation"
+        },
+        {
+          "id": "languages",
+          "type": "text",
+          "label": "Languages Spoken (comma-separated)",
+          "required": false,
+          "placeholder": "e.g. English, Yoruba, Igbo",
+          "dbTable": "bookingSubscribers",
+          "dbField": "languages"
+        },
+        {
+          "id": "certificationsText",
+          "type": "text",
+          "label": "Certifications (comma-separated)",
+          "required": false,
+          "placeholder": "e.g. Certified Strength & Rehab Coach, BLS",
+          "dbTable": "bookingSubscribers",
+          "dbField": "certifications"
         }
       ]
     },

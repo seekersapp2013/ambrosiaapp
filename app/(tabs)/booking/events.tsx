@@ -178,7 +178,7 @@ export default function EventsScreen() {
     <AppBackground>
       <ScreenHeader
         title="My Events"
-        onBack={() => router.replace("/(tabs)/booking" as any)}
+        backFallback="/(tabs)/booking"
         trailing={
           isProvider ? (
             <TouchableOpacity onPress={() => setShowCreateSheet(true)}

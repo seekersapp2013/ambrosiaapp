@@ -172,7 +172,7 @@ export default function ReferralDetailScreen() {
   if (isLoading) {
     return (
       <AppBackground>
-        <ScreenHeader title="Referral Detail" onBack={() => router.replace("/(tabs)/booking" as any)} />
+        <ScreenHeader title="Referral Detail" backFallback="/(tabs)/booking/referrals" />
         <View style={styles.centeredWrap}>
           <ActivityIndicator size="large" color={Colors.actionPrimary} />
         </View>
@@ -183,7 +183,7 @@ export default function ReferralDetailScreen() {
   if (!referral) {
     return (
       <AppBackground>
-        <ScreenHeader title="Referral Detail" onBack={() => router.replace("/(tabs)/booking" as any)} />
+        <ScreenHeader title="Referral Detail" backFallback="/(tabs)/booking/referrals" />
         <MobileCard>
           <View style={styles.centeredWrap}>
             <Ionicons name="alert-circle-outline" size={48} color={Colors.statusDanger} />
@@ -192,7 +192,7 @@ export default function ReferralDetailScreen() {
             </Text>
             <SecondaryButton
               label="Go Back"
-              onPress={() => router.replace("/(tabs)/booking" as any)}
+              onPress={() => router.replace("/(tabs)/booking/referrals" as any)}
               style={{ marginTop: spacing.space4 }}
             />
           </View>
@@ -222,7 +222,7 @@ export default function ReferralDetailScreen() {
 
   return (
     <AppBackground>
-      <ScreenHeader title="Referral Detail" onBack={() => router.replace("/(tabs)/booking" as any)} />
+      <ScreenHeader title="Referral Detail" backFallback="/(tabs)/booking/referrals" />
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scroll}

@@ -64,15 +64,23 @@ export const generateAccessToken = action({
             // Validate configuration before creating token
             validateLiveKitConfig();
 
-            // Create access token with longer TTL
+            const isProvider = booking.providerId === userId;
+            const isEvent = !!booking.eventId || booking.sessionType === "ONE_TO_MANY";
+
+            // Create access token with longer TTL and role metadata so clients can identify the broadcaster
             const at: AccessToken = new AccessToken(LIVEKIT_API_KEY, LIVEKIT_API_SECRET, {
                 identity: userId,
                 name: args.participantName,
                 ttl: '2h', // 2 hour token validity
+                metadata: JSON.stringify({
+                    isProvider,
+                    isEvent,
+                    role: isProvider ? "BROADCASTER" : "PARTICIPANT",
+                    userId,
+                }),
             });
 
             // Grant permissions based on user role
-            const isProvider = booking.providerId === userId;
             at.addGrant({
                 roomJoin: true,
                 room: booking.liveStreamRoomName,

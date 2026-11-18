@@ -23,7 +23,7 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useQuery } from "convex/react";
-import { useRouter } from "expo-router";
+import { useRouter, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
 import { api } from "@/convex/_generated/api";
@@ -51,12 +51,24 @@ const FALLBACK_CATEGORIES = [
 
 export default function CircleScreen() {
   const router = useRouter();
+  const { initialView } = useLocalSearchParams<{ initialView?: string }>();
   const insets = useSafeAreaInsets();
   const tabBarHeight = useTabBarHeight();
   const C = useColors();
 
   // ── Navigation & View State ────────────────────────────────────────────────
   const [viewMode, setViewMode] = useState<ViewMode>("hub");
+
+  useEffect(() => {
+    if (
+      initialView === "hub" ||
+      initialView === "discover-categories" ||
+      initialView === "discover-listing" ||
+      initialView === "my-circles"
+    ) {
+      setViewMode(initialView);
+    }
+  }, [initialView]);
 
   // Selected categories from the multi-select screen (Image 1)
   const [selectedDiscoverCategories, setSelectedDiscoverCategories] = useState<string[]>([]);

@@ -1,6 +1,6 @@
 /**
  * LiveStreamControls
- * Bottom control bar for a live video session.
+ * Bottom control bar for a live video session, styled in the Ambrosia Navy Health theme.
  * Rendered inside LiveStreamRoom — all state is owned there and passed as props.
  */
 
@@ -13,21 +13,20 @@ import {
   Animated,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { Colors } from "@/tokens/colors";
-import { typeScale } from "@/tokens/typography";
-import { spacing } from "@/tokens/spacing";
-import { radius } from "@/tokens/radius";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
-interface LiveStreamControlsProps {
+export interface LiveStreamControlsProps {
   isProvider: boolean;
   isCameraOn: boolean;
   isMicOn: boolean;
   isRecording: boolean;
   isLoadingRecord: boolean;
   participantCount: number;
+  layoutMode?: "grid" | "spotlight";
   onToggleCamera: () => void;
   onToggleMic: () => void;
+  onSwitchCamera?: () => void;
+  onToggleLayout?: () => void;
   onToggleGrid: () => void;
   onToggleRecord: () => void;
   onEndCall: () => void;
@@ -41,7 +40,9 @@ function ControlBtn({
   label,
   onPress,
   active = true,
+  mutedOff = false,
   danger = false,
+  highlight = false,
   disabled = false,
   badge,
   accessibilityLabel,
@@ -50,18 +51,42 @@ function ControlBtn({
   label: string;
   onPress: () => void;
   active?: boolean;
+  mutedOff?: boolean;
   danger?: boolean;
+  highlight?: boolean;
   disabled?: boolean;
   badge?: string;
   accessibilityLabel: string;
 }) {
   const bg = danger
-    ? Colors.statusDanger
+    ? "#D60A1D"
+    : mutedOff
+    ? "rgba(239, 68, 68, 0.22)"
+    : highlight
+    ? "#2CE51A"
     : active
-    ? Colors.bgElevated
-    : "rgba(255,255,255,0.12)";
+    ? "#10357E"
+    : "rgba(16, 53, 126, 0.45)";
 
-  const iconColor = danger ? "#FFFFFF" : active ? Colors.iconPrimary : Colors.iconDisabled;
+  const borderColor = danger
+    ? "#FF4D5E"
+    : mutedOff
+    ? "#EF4444"
+    : highlight
+    ? "#2CE51A"
+    : active
+    ? "rgba(85, 158, 253, 0.65)"
+    : "rgba(85, 158, 253, 0.25)";
+
+  const iconColor = highlight
+    ? "#001233"
+    : danger
+    ? "#FFFFFF"
+    : mutedOff
+    ? "#FF6B6B"
+    : active
+    ? "#FFFFFF"
+    : "#93C5FD";
 
   return (
     <TouchableOpacity
@@ -73,15 +98,36 @@ function ControlBtn({
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ disabled }}
     >
-      <View style={[styles.ctrlBtn, { backgroundColor: bg }, disabled && styles.ctrlBtnDisabled]}>
+      <View
+        style={[
+          styles.ctrlBtn,
+          { backgroundColor: bg, borderColor },
+          disabled && styles.ctrlBtnDisabled,
+        ]}
+      >
         <Ionicons name={icon} size={22} color={iconColor} />
+        {mutedOff && (
+          <View style={styles.offDotBadge}>
+            <Ionicons name="close" size={10} color="#FFFFFF" />
+          </View>
+        )}
         {badge && (
           <View style={styles.ctrlBadge}>
-            <Text style={styles.ctrlBadgeText} allowFontScaling={false}>{badge}</Text>
+            <Text style={styles.ctrlBadgeText} allowFontScaling={false}>
+              {badge}
+            </Text>
           </View>
         )}
       </View>
-      <Text style={[styles.ctrlLabel, !active && styles.ctrlLabelDim]} allowFontScaling={false}>
+      <Text
+        style={[
+          styles.ctrlLabel,
+          mutedOff && styles.ctrlLabelOff,
+          highlight && styles.ctrlLabelHighlight,
+        ]}
+        allowFontScaling={false}
+        numberOfLines={1}
+      >
         {label}
       </Text>
     </TouchableOpacity>
@@ -105,7 +151,7 @@ function RecordingBtn({
       const anim = Animated.loop(
         Animated.sequence([
           Animated.timing(pulse, { toValue: 0.3, duration: 600, useNativeDriver: true }),
-          Animated.timing(pulse, { toValue: 1,   duration: 600, useNativeDriver: true }),
+          Animated.timing(pulse, { toValue: 1, duration: 600, useNativeDriver: true }),
         ])
       );
       anim.start();
@@ -129,7 +175,7 @@ function RecordingBtn({
           <Ionicons
             name={isRecording ? "radio-button-on" : "radio-button-off"}
             size={22}
-            color={isRecording ? Colors.statusDanger : Colors.iconPrimary}
+            color={isRecording ? "#EF4444" : "#FFFFFF"}
           />
         </Animated.View>
       </View>
@@ -148,8 +194,11 @@ export function LiveStreamControls({
   isRecording,
   isLoadingRecord,
   participantCount,
+  layoutMode = "grid",
   onToggleCamera,
   onToggleMic,
+  onSwitchCamera,
+  onToggleLayout,
   onToggleGrid,
   onToggleRecord,
   onEndCall,
@@ -157,32 +206,59 @@ export function LiveStreamControls({
 }: LiveStreamControlsProps) {
   return (
     <View style={styles.bar}>
-      {/* Mic */}
+      {/* Mic (Audio Toggle) */}
       <ControlBtn
-        icon={isMicOn ? "mic-outline" : "mic-off-outline"}
-        label={isMicOn ? "Mute" : "Unmute"}
+        icon={isMicOn ? "mic" : "mic-off"}
+        label={isMicOn ? "Audio On" : "Muted"}
         onPress={onToggleMic}
         active={isMicOn}
+        mutedOff={!isMicOn}
         accessibilityLabel={isMicOn ? "Mute microphone" : "Unmute microphone"}
       />
 
-      {/* Camera */}
+      {/* Camera (Video Toggle) */}
       <ControlBtn
-        icon={isCameraOn ? "videocam-outline" : "videocam-off-outline"}
-        label={isCameraOn ? "Camera" : "Cam Off"}
+        icon={isCameraOn ? "videocam" : "videocam-off"}
+        label={isCameraOn ? "Video On" : "Video Off"}
         onPress={onToggleCamera}
         active={isCameraOn}
+        mutedOff={!isCameraOn}
         accessibilityLabel={isCameraOn ? "Turn off camera" : "Turn on camera"}
       />
+
+      {/* Flip Camera */}
+      {onSwitchCamera && (
+        <ControlBtn
+          icon="camera-reverse-outline"
+          label="Flip Cam"
+          onPress={onSwitchCamera}
+          active={isCameraOn}
+          disabled={!isCameraOn}
+          accessibilityLabel="Switch front or back camera"
+        />
+      )}
 
       {/* Participants / Grid */}
       <ControlBtn
         icon="people-outline"
         label="People"
         onPress={onToggleGrid}
+        active
         badge={participantCount > 0 ? String(participantCount) : undefined}
         accessibilityLabel={`View participants. ${participantCount} in call`}
       />
+
+      {/* Layout Toggle (when 2+ participants) */}
+      {onToggleLayout && participantCount > 1 && (
+        <ControlBtn
+          icon={layoutMode === "grid" ? "grid" : "expand-outline"}
+          label={layoutMode === "grid" ? "Grid View" : "Spotlight"}
+          onPress={onToggleLayout}
+          active
+          highlight={layoutMode === "grid"}
+          accessibilityLabel="Switch between all-participants grid and spotlight view"
+        />
+      )}
 
       {/* Record — provider only */}
       {isProvider && (
@@ -199,13 +275,14 @@ export function LiveStreamControls({
           icon="pause-circle-outline"
           label="Hold"
           onPress={onHold}
+          active
           accessibilityLabel="Put session on hold and rejoin later"
         />
       )}
 
       {/* End call (provider) / Leave (client) */}
       <ControlBtn
-        icon="call-outline"
+        icon="call"
         label={isProvider ? "End" : "Leave"}
         onPress={onEndCall}
         danger
@@ -220,60 +297,77 @@ const styles = StyleSheet.create({
   bar: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-evenly",
-    paddingHorizontal: spacing.space4,
-    paddingVertical: spacing.space3,
-    backgroundColor: "rgba(0,0,0,0.85)",
-    borderTopWidth: 1,
-    borderTopColor: "rgba(255,255,255,0.08)",
+    justifyContent: "space-around",
+    paddingHorizontal: 10,
+    paddingTop: 12,
+    paddingBottom: 6,
   },
   ctrlWrap: {
     alignItems: "center",
     gap: 5,
-    minWidth: 52,
+    minWidth: 50,
   },
   ctrlBtn: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    backgroundColor: Colors.bgElevated,
+    width: 50,
+    height: 50,
+    borderRadius: 25,
+    backgroundColor: "#10357E",
     alignItems: "center",
     justifyContent: "center",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.10)",
+    borderWidth: 1.5,
+    borderColor: "rgba(85, 158, 253, 0.55)",
     position: "relative",
   },
   ctrlBtnDisabled: {
-    opacity: 0.4,
+    opacity: 0.45,
   },
   ctrlBtnRecording: {
-    backgroundColor: Colors.statusDangerBg,
-    borderColor: Colors.statusDanger,
+    backgroundColor: "rgba(239, 68, 68, 0.22)",
+    borderColor: "#EF4444",
+  },
+  offDotBadge: {
+    position: "absolute",
+    bottom: -2,
+    right: -2,
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: "#EF4444",
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1.5,
+    borderColor: "#001233",
   },
   ctrlBadge: {
     position: "absolute",
-    top: 0,
-    right: 0,
+    top: -3,
+    right: -3,
     minWidth: 18,
     height: 18,
     borderRadius: 9,
-    backgroundColor: Colors.actionPrimary,
+    backgroundColor: "#2CE51A",
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 4,
+    borderWidth: 1.5,
+    borderColor: "#001233",
   },
   ctrlBadgeText: {
     fontSize: 10,
-    fontWeight: "700",
-    color: "#FFFFFF",
+    fontWeight: "800",
+    color: "#001233",
   },
   ctrlLabel: {
-    ...typeScale.caption,
-    fontSize: 10,
-    color: Colors.textSecondary,
+    fontFamily: "Roboto_500Medium",
+    fontSize: 10.5,
+    fontWeight: "600",
+    color: "#E2E8F0",
     textAlign: "center",
   },
-  ctrlLabelDim: {
-    color: Colors.textDisabled,
+  ctrlLabelOff: {
+    color: "#FCA5A5",
+  },
+  ctrlLabelHighlight: {
+    color: "#2CE51A",
   },
 });

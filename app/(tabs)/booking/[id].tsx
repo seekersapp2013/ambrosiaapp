@@ -18,6 +18,7 @@ import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
 import { AppBackground } from "@/components/AppBackground";
 import { TopNav } from "@/components/TopNav";
+import { useNavigationHistory } from "@/context/NavigationHistoryContext";
 import { useTabBarHeight } from "@/utils/useDeviceClass";
 import { SignatureProviderCard } from "@/components/booking/SignatureProviderCard";
 
@@ -111,6 +112,7 @@ function formatTimeReadable(time24: string): string {
 
 export default function BookingDetailScreen() {
   const router = useRouter();
+  const history = useNavigationHistory();
   const tabBarHeight = useTabBarHeight();
   const { id, condition, referralId } = useLocalSearchParams<{
     id: string;
@@ -232,10 +234,10 @@ export default function BookingDetailScreen() {
       return;
     }
     if (step === "confirmed") {
-      router.replace("/(tabs)/booking" as any);
+      history.goBack(router, "/(tabs)/booking");
       return;
     }
-    router.back();
+    history.goBack(router, "/(tabs)/booking");
   };
 
   if (!isValidId) {
@@ -248,7 +250,7 @@ export default function BookingDetailScreen() {
           </Text>
           <TouchableOpacity
             style={styles.retryBtn}
-            onPress={() => router.replace("/(tabs)/booking" as any)}
+            onPress={() => history.goBack(router, "/(tabs)/booking")}
           >
             <Text style={styles.retryBtnText} allowFontScaling={false}>
               Back to Booking
@@ -280,7 +282,7 @@ export default function BookingDetailScreen() {
           </Text>
           <TouchableOpacity
             style={styles.retryBtn}
-            onPress={() => router.back()}
+            onPress={() => history.goBack(router, "/(tabs)/booking")}
           >
             <Text style={styles.retryBtnText} allowFontScaling={false}>
               Go Back

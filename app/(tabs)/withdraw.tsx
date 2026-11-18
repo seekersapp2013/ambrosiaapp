@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import {
   View,
   Text,
+  TextInput,
   TouchableOpacity,
   StyleSheet,
   ScrollView,
@@ -16,24 +17,25 @@ import { useRouter } from "expo-router";
 import { useAction, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Ionicons } from "@expo/vector-icons";
-import { Colors } from "@/tokens/colors";
-import { useColors } from "@/hooks/useColors";
-import { typeScale } from "@/tokens/typography";
+import { LinearGradient } from "expo-linear-gradient";
 import { spacing } from "@/tokens/spacing";
 import { AppBackground } from "@/components/AppBackground";
-import { ScreenHeader } from "@/components/ui/ScreenHeader";
-import { PrimaryButton } from "@/components/ui/Button";
-import { AppInput } from "@/components/ui/Input";
-import { BaseCard } from "@/components/ui/Card";
-import { MobileCard, useCardInsets } from "@/components/MobileCard";
+import { TopNav } from "@/components/TopNav";
+import { useNavigationHistory } from "@/context/NavigationHistoryContext";
 import { OTPInput } from "@/components/ui/Input";
 import { formatAmount } from "@/utils/currency";
 import { getBankLogoUrl } from "@/utils/paystackBanking";
 import { verifyPin } from "@/utils/pinHash";
 
+const GREEN = "#2CE51A";
+const SKY = "#559EFD";
+const NAVY = "#001233";
+const AMBER = "#F5A623";
+const DANGER = "#FF6B6B";
+
 export default function WithdrawScreen() {
   const router = useRouter();
-  const C = useColors();
+  const history = useNavigationHistory();
 
   // ── Convex ────────────────────────────────────────────────────────────────
   const walletData = useQuery(
@@ -56,7 +58,6 @@ export default function WithdrawScreen() {
   const [pinModalVisible, setPinModalVisible] = useState(false);
   const [pin, setPin] = useState("");
   const [isProcessing, setIsProcessing] = useState(false);
-  const cardInsets = useCardInsets();
 
   // ── Derived ───────────────────────────────────────────────────────────────
   const ngnBalance =
@@ -115,7 +116,7 @@ export default function WithdrawScreen() {
       Alert.alert(
         "Withdrawal Submitted",
         `Your withdrawal of ${formatAmount(parsedAmount, "NGN")} has been submitted to ${selectedAccount.bankName}. Processing may take a few hours.`,
-        [{ text: "OK", onPress: () => router.replace("/(tabs)/wallet") }],
+        [{ text: "OK", onPress: () => history.goBack(router, "/(tabs)/wallet") }],
       );
       setAmount("");
       setSelectedAccountId(null);
@@ -131,8 +132,14 @@ export default function WithdrawScreen() {
     setPin("");
   };
 
+  const submitLabel = isProcessing
+    ? "Processing..."
+    : hasAmount && canProceed
+    ? `Withdraw ${formatAmount(parsedAmount, "NGN")}`
+    : "Withdraw NGN";
+
   return (
-    <AppBackground style={{ flex: 1 }}>
+    <AppBackground>
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -143,18 +150,25 @@ export default function WithdrawScreen() {
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
-          <MobileCard>
-            <ScreenHeader
-              title="Withdraw Funds"
-              onBack={() => router.replace("/(tabs)/wallet")}
-            />
+          <TopNav />
+
+          <View style={styles.pad}>
+            <TouchableOpacity
+              style={styles.backRow}
+              onPress={() => history.goBack(router, "/(tabs)/wallet")}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
+              <Text style={styles.backText}>Withdraw Funds</Text>
+            </TouchableOpacity>
+
             {/* ── Balance pill ─────────────────────────────────────────── */}
             {walletData !== undefined && (
               <View style={styles.balancePill}>
-                <Ionicons name="wallet-outline" size={14} color={C.actionPrimary} />
-                <Text style={[styles.balancePillText, { color: C.textMuted }]}>
+                <Ionicons name="wallet-outline" size={14} color={SKY} />
+                <Text style={styles.balancePillText}>
                   NGN Balance:{" "}
-                  <Text style={[styles.balancePillAmount, { color: C.textPrimary }]}>
+                  <Text style={styles.balancePillAmount}>
                     {formatAmount(ngnBalance, "NGN")}
                   </Text>
                 </Text>
@@ -163,133 +177,107 @@ export default function WithdrawScreen() {
 
             {/* ── Info banner ──────────────────────────────────────────── */}
             <View style={styles.infoCard}>
-              <Ionicons
-                name="information-circle-outline"
-                size={16}
-                color={C.statusWarning}
-              />
-              <Text style={[styles.infoText, { color: C.statusWarning }]}>
+              <Ionicons name="information-circle-outline" size={16} color={AMBER} />
+              <Text style={styles.infoText}>
                 Withdrawals are processed in Nigerian Naira (NGN) only and typically
                 arrive within 1–3 business days.
               </Text>
             </View>
 
             {/* ── Amount ───────────────────────────────────────────────── */}
-            <BaseCard style={styles.section}>
-              <Text style={[styles.sectionTitle, { color: C.textPrimary }]}>Amount (₦)</Text>
-              <AppInput
-                value={amount}
-                onChangeText={(v) => setAmount(v)}
-                placeholder="0.00"
-                keyboardType="decimal-pad"
-                returnKeyType="done"
-                editable={!isProcessing}
-                autoFocus
-                error={
-                  hasAmount && !hasSufficientFunds
-                    ? "Insufficient NGN balance"
-                    : undefined
-                }
-                hint={
-                  walletData !== undefined
-                    ? `Available: ${formatAmount(ngnBalance, "NGN")}`
-                    : undefined
-                }
-                containerStyle={styles.noMargin}
-              />
-            </BaseCard>
+            <Text style={styles.label}>Amount (₦)</Text>
+            <TextInput
+              style={styles.input}
+              value={amount}
+              onChangeText={(v) => setAmount(v)}
+              placeholder="0.00"
+              placeholderTextColor="#64748B"
+              keyboardType="decimal-pad"
+              returnKeyType="done"
+              editable={!isProcessing}
+              autoFocus
+            />
+            {hasAmount && !hasSufficientFunds ? (
+              <Text style={styles.errorText}>Insufficient NGN balance</Text>
+            ) : walletData !== undefined ? (
+              <Text style={styles.hintText}>
+                Available: {formatAmount(ngnBalance, "NGN")}
+              </Text>
+            ) : null}
 
             {/* ── Bank Account Selection ───────────────────────────────── */}
-            <BaseCard style={styles.section}>
-              <View style={styles.sectionRow}>
-                <Text style={[styles.sectionTitle, { color: C.textPrimary }]}>Withdraw To</Text>
-                <TouchableOpacity
-                  onPress={() => router.push("/auth/ManageBankAccountsScreen" as any)}
-                  style={styles.manageBtn}
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                >
-                  <Ionicons name="pencil-outline" size={14} color={C.actionPrimary} />
-                  <Text style={[styles.manageBtnText, { color: C.actionPrimary }]}>Manage</Text>
-                </TouchableOpacity>
-              </View>
+            <View style={styles.sectionRow}>
+              <Text style={[styles.label, { marginTop: 0, marginBottom: 0 }]}>Withdraw To</Text>
+              <TouchableOpacity
+                onPress={() => router.push("/auth/ManageBankAccountsScreen" as any)}
+                style={styles.manageBtn}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Ionicons name="pencil-outline" size={14} color={SKY} />
+                <Text style={styles.manageBtnText}>Manage</Text>
+              </TouchableOpacity>
+            </View>
 
-              {linkedAccounts === undefined ? (
-                <View style={styles.loadingRow}>
-                  <ActivityIndicator size="small" color={C.textMuted} />
-                  <Text style={[typeScale.bodySM, { color: C.textMuted }]}>
-                    Loading accounts...
-                  </Text>
-                </View>
-              ) : linkedAccounts.length === 0 ? (
-                <TouchableOpacity
-                  onPress={() => router.push("/auth/ManageBankAccountsScreen" as any)}
-                  style={styles.emptyAccountBtn}
-                >
-                  <Ionicons name="add-circle-outline" size={24} color={C.actionPrimary} />
-                  <Text style={[styles.emptyAccountTitle, { color: C.actionPrimary }]}>Link a Bank Account</Text>
-                  <Text style={[styles.emptyAccountSub, { color: C.textMuted }]}>
-                    You need to link a bank account before withdrawing
-                  </Text>
-                </TouchableOpacity>
-              ) : (
-                <View style={styles.accountList}>
-                  {linkedAccounts.map((acc: any) => {
-                    const isSelected = selectedAccountId === acc._id;
-                    return (
-                      <TouchableOpacity
-                        key={acc._id}
-                        onPress={() => setSelectedAccountId(acc._id)}
-                        style={[
-                          styles.accountRow,
-                          isSelected && styles.accountRowSelected,
-                        ]}
-                        activeOpacity={0.8}
+            {linkedAccounts === undefined ? (
+              <View style={styles.loadingRow}>
+                <ActivityIndicator size="small" color="#FFFFFF" />
+                <Text style={styles.hintText}>Loading accounts...</Text>
+              </View>
+            ) : linkedAccounts.length === 0 ? (
+              <TouchableOpacity
+                onPress={() => router.push("/auth/ManageBankAccountsScreen" as any)}
+                style={styles.emptyAccountBtn}
+              >
+                <Ionicons name="add-circle-outline" size={24} color={SKY} />
+                <Text style={styles.emptyAccountTitle}>Link a Bank Account</Text>
+                <Text style={styles.emptyAccountSub}>
+                  You need to link a bank account before withdrawing
+                </Text>
+              </TouchableOpacity>
+            ) : (
+              <View style={styles.accountList}>
+                {linkedAccounts.map((acc: any) => {
+                  const isSelected = selectedAccountId === acc._id;
+                  return (
+                    <TouchableOpacity
+                      key={acc._id}
+                      onPress={() => setSelectedAccountId(acc._id)}
+                      activeOpacity={0.88}
+                    >
+                      <LinearGradient
+                        colors={["#1B4FA8", "#0B2A63"]}
+                        style={[styles.accountRow, isSelected && styles.accountRowSelected]}
                       >
                         <BankLogo slug={acc.bankSlug} size={36} />
                         <View style={{ flex: 1 }}>
-                          <Text
-                            style={[
-                              typeScale.labelMD,
-                              { color: isSelected ? C.textPrimary : C.textSecondary },
-                            ]}
-                          >
-                            {acc.bankName}
-                          </Text>
-                          <Text style={[typeScale.caption, { color: C.textMuted, marginTop: 2 }]}>
+                          <Text style={styles.accountName}>{acc.bankName}</Text>
+                          <Text style={styles.accountSub}>
                             {acc.accountNumber} · {acc.accountName}
                           </Text>
                         </View>
                         {isSelected && (
-                          <Ionicons
-                            name="checkmark-circle"
-                            size={20}
-                            color={C.actionPrimary}
-                          />
+                          <Ionicons name="checkmark-circle" size={22} color={GREEN} />
                         )}
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              )}
-            </BaseCard>
+                      </LinearGradient>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            )}
 
             {/* ── Summary ──────────────────────────────────────────────── */}
             {canProceed && (
               <View style={styles.summaryCard}>
-                <Ionicons
-                  name="checkmark-circle-outline"
-                  size={16}
-                  color={C.statusSuccess}
-                />
-                <Text style={[styles.summaryText, { color: C.textMuted }]}>
+                <Ionicons name="checkmark-circle-outline" size={16} color={GREEN} />
+                <Text style={styles.summaryText}>
                   Withdrawing{" "}
-                  <Text style={[styles.summaryHighlight, { color: C.textPrimary }]}>
+                  <Text style={styles.summaryHighlight}>
                     {formatAmount(parsedAmount, "NGN")}
                   </Text>{" "}
                   to{" "}
-                  <Text style={[styles.summaryHighlight, { color: C.textPrimary }]}>{selectedAccount.bankName}</Text>.
+                  <Text style={styles.summaryHighlight}>{selectedAccount.bankName}</Text>.
                   Remaining balance:{" "}
-                  <Text style={[styles.summaryHighlight, { color: C.textPrimary }]}>
+                  <Text style={styles.summaryHighlight}>
                     {formatAmount(ngnBalance - parsedAmount, "NGN")}
                   </Text>
                   .
@@ -298,23 +286,20 @@ export default function WithdrawScreen() {
             )}
 
             {/* ── Submit ───────────────────────────────────────────────── */}
-            <View style={styles.submitWrap}>
-              <PrimaryButton
-                label={
-                  isProcessing
-                    ? "Processing..."
-                    : hasAmount && canProceed
-                    ? `Withdraw ${formatAmount(parsedAmount, "NGN")}`
-                    : "Withdraw NGN"
-                }
-                onPress={handlePressWithdraw}
-                disabled={!canProceed}
-                loading={isProcessing}
-                color={C.actionPrimary}
-                icon={<Ionicons name="cash-outline" size={20} color="#FFFFFF" />}
-              />
-            </View>
-          </MobileCard>
+            <TouchableOpacity
+              style={[styles.primaryBtn, (!canProceed || isProcessing) && styles.btnDisabled]}
+              onPress={handlePressWithdraw}
+              disabled={!canProceed}
+              activeOpacity={0.85}
+            >
+              {isProcessing ? (
+                <ActivityIndicator size="small" color={NAVY} />
+              ) : (
+                <Ionicons name="cash-outline" size={20} color={NAVY} />
+              )}
+              <Text style={styles.primaryBtnText}>{submitLabel}</Text>
+            </TouchableOpacity>
+          </View>
         </ScrollView>
       </KeyboardAvoidingView>
 
@@ -326,14 +311,14 @@ export default function WithdrawScreen() {
         onRequestClose={handleCancelPin}
       >
         <View style={styles.modalOverlay}>
-          <MobileCard style={[styles.pinSheet, { marginHorizontal: cardInsets.left }]}>
+          <LinearGradient colors={["#1B4FA8", "#0B2A63"]} style={styles.pinSheet}>
             {/* Header */}
             <View style={styles.pinSheetHeader}>
               <View style={styles.pinIconWrap}>
-                <Ionicons name="lock-closed" size={24} color={C.actionPrimary} />
+                <Ionicons name="lock-closed" size={24} color={SKY} />
               </View>
-              <Text style={[styles.pinTitle, { color: C.textPrimary }]}>Confirm Withdrawal</Text>
-              <Text style={[styles.pinSubtitle, { color: C.textMuted }]}>
+              <Text style={styles.pinTitle}>Confirm Withdrawal</Text>
+              <Text style={styles.pinSubtitle}>
                 Enter your 4-digit transaction PIN to authorise this withdrawal
               </Text>
             </View>
@@ -354,14 +339,9 @@ export default function WithdrawScreen() {
                 <Ionicons
                   name={pinValid ? "checkmark-circle" : "close-circle"}
                   size={16}
-                  color={pinValid ? C.statusSuccess : C.statusDanger}
+                  color={pinValid ? GREEN : DANGER}
                 />
-                <Text
-                  style={[
-                    styles.pinStatusText,
-                    { color: pinValid ? C.statusSuccess : C.statusDanger },
-                  ]}
-                >
+                <Text style={[styles.pinStatusText, { color: pinValid ? GREEN : DANGER }]}>
                   {pinValid ? "PIN correct" : "Incorrect PIN — try again"}
                 </Text>
               </View>
@@ -372,18 +352,23 @@ export default function WithdrawScreen() {
               <TouchableOpacity
                 onPress={handleCancelPin}
                 style={styles.pinCancelBtn}
+                activeOpacity={0.85}
               >
-                <Text style={[styles.pinCancelText, { color: C.textSecondary }]}>Cancel</Text>
+                <LinearGradient colors={["#1C4DA0", "#0E2C6A"]} style={styles.pinBtnFill}>
+                  <Text style={styles.pinCancelText}>Cancel</Text>
+                </LinearGradient>
               </TouchableOpacity>
-              <PrimaryButton
-                label="Confirm"
+              <TouchableOpacity
                 onPress={handleConfirmPin}
                 disabled={!pinValid}
-                style={styles.pinConfirmBtn}
-                icon={<Ionicons name="checkmark" size={18} color="#FFFFFF" />}
-              />
+                style={[styles.pinConfirmBtn, !pinValid && styles.btnDisabled]}
+                activeOpacity={0.85}
+              >
+                <Ionicons name="checkmark" size={18} color={NAVY} />
+                <Text style={styles.primaryBtnText}>Confirm</Text>
+              </TouchableOpacity>
             </View>
-          </MobileCard>
+          </LinearGradient>
         </View>
       </Modal>
     </AppBackground>
@@ -394,7 +379,6 @@ export default function WithdrawScreen() {
 
 function BankLogo({ slug, size = 36 }: { slug?: string; size?: number }) {
   const [failed, setFailed] = useState(false);
-  const C = useColors();
   if (!slug || failed) {
     return (
       <View
@@ -402,19 +386,19 @@ function BankLogo({ slug, size = 36 }: { slug?: string; size?: number }) {
           width: size,
           height: size,
           borderRadius: size / 4,
-          backgroundColor: C.bgElevated,
+          backgroundColor: "rgba(255,255,255,0.15)",
           justifyContent: "center",
           alignItems: "center",
         }}
       >
-        <Ionicons name="business-outline" size={size * 0.55} color={C.textMuted} />
+        <Ionicons name="business-outline" size={size * 0.55} color="#FFFFFF" />
       </View>
     );
   }
   return (
     <Image
       source={{ uri: getBankLogoUrl(slug) }}
-      style={{ width: size, height: size, borderRadius: size / 4 }}
+      style={{ width: size, height: size, borderRadius: size / 4, backgroundColor: "#FFFFFF" }}
       onError={() => setFailed(true)}
       resizeMode="contain"
     />
@@ -425,7 +409,45 @@ function BankLogo({ slug, size = 36 }: { slug?: string; size?: number }) {
 
 const styles = StyleSheet.create({
   scroll: { flex: 1 },
-  scrollContent: { padding: spacing.space4, gap: spacing.space4 },
+  scrollContent: {
+    paddingBottom: spacing.scrollBottomPadding,
+    width: "100%",
+    maxWidth: 460,
+    alignSelf: "center",
+  },
+  pad: { paddingHorizontal: 18, marginTop: 8 },
+
+  backRow: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 12 },
+  backText: { fontFamily: "Roboto_400Regular", fontSize: 14, color: "#FFFFFF" },
+
+  label: {
+    fontFamily: "Roboto_400Regular",
+    fontSize: 15,
+    color: "#FFFFFF",
+    marginTop: 18,
+    marginBottom: 8,
+  },
+  input: {
+    height: 42,
+    borderRadius: 10,
+    backgroundColor: "#FFFFFF",
+    paddingHorizontal: 16,
+    fontFamily: "Roboto_400Regular",
+    fontSize: 14,
+    color: NAVY,
+  },
+  hintText: {
+    fontFamily: "Roboto_400Regular",
+    fontSize: 12,
+    color: "#FFFFFF",
+    marginTop: 6,
+  },
+  errorText: {
+    fontFamily: "Roboto_500Medium",
+    fontSize: 12,
+    color: DANGER,
+    marginTop: 6,
+  },
 
   // Balance pill
   balancePill: {
@@ -433,134 +455,129 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 6,
     alignSelf: "flex-start",
-    backgroundColor: Colors.bgPrimarySubtle,
+    backgroundColor: "rgba(10,30,80,0.55)",
     borderWidth: 1,
-    borderColor: Colors.palette.primary,
-    borderRadius: 20,
-    paddingHorizontal: spacing.space3,
+    borderColor: SKY,
+    borderRadius: 18,
+    paddingHorizontal: 12,
     paddingVertical: 7,
+    marginBottom: 12,
   },
-  balancePillText: { ...typeScale.bodySM, color: Colors.textMuted },
-  balancePillAmount: { color: Colors.textPrimary, fontWeight: "700" },
+  balancePillText: { fontFamily: "Roboto_400Regular", fontSize: 13, color: "#FFFFFF" },
+  balancePillAmount: { fontFamily: "Roboto_700Bold", color: "#FFFFFF" },
 
   // Info banner
   infoCard: {
     flexDirection: "row",
     alignItems: "flex-start",
-    gap: spacing.space2,
-    backgroundColor: Colors.statusWarningBg,
+    gap: 8,
+    backgroundColor: "rgba(10,30,80,0.55)",
     borderWidth: 1,
-    borderColor: Colors.palette.amber,
-    borderRadius: 12,
+    borderColor: AMBER,
+    borderRadius: 18,
     padding: 14,
   },
   infoText: {
     flex: 1,
-    ...typeScale.bodySM,
-    color: Colors.statusWarning,
+    fontFamily: "Roboto_400Regular",
+    fontSize: 12.5,
+    color: AMBER,
     lineHeight: 18,
   },
 
-  // Sections
-  section: {
-    flexDirection: "column",
-    alignItems: "stretch",
-    marginBottom: 0,
-  },
-  sectionTitle: {
-    ...typeScale.headingMD,
-    color: Colors.textPrimary,
-    marginBottom: spacing.space3,
-  },
   sectionRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: spacing.space3,
+    marginTop: 18,
+    marginBottom: 8,
   },
-  noMargin: { marginBottom: 0 },
 
   // Manage button
-  manageBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-  },
-  manageBtnText: {
-    ...typeScale.labelSM,
-    color: Colors.actionPrimary,
-  },
+  manageBtn: { flexDirection: "row", alignItems: "center", gap: 4 },
+  manageBtnText: { fontFamily: "Roboto_500Medium", fontSize: 13, color: SKY },
 
   // Loading row
   loadingRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    paddingVertical: spacing.space3,
+    paddingVertical: 12,
   },
 
   // Empty account prompt
   emptyAccountBtn: {
     alignItems: "center",
     gap: 6,
-    padding: spacing.space4,
-    borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: Colors.actionPrimary,
+    padding: 16,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: SKY,
     borderStyle: "dashed",
-    backgroundColor: Colors.bgPrimarySubtle,
+    backgroundColor: "rgba(10,30,80,0.55)",
   },
-  emptyAccountTitle: {
-    ...typeScale.labelMD,
-    color: Colors.actionPrimary,
-  },
+  emptyAccountTitle: { fontFamily: "Roboto_500Medium", fontSize: 15, color: SKY },
   emptyAccountSub: {
-    ...typeScale.caption,
-    color: Colors.textMuted,
+    fontFamily: "Roboto_400Regular",
+    fontSize: 12,
+    color: "#FFFFFF",
     textAlign: "center",
   },
 
   // Account list
-  accountList: { gap: spacing.space2 },
+  accountList: { gap: 10 },
   accountRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    padding: spacing.space3,
-    backgroundColor: Colors.bgSurface,
-    borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: Colors.borderDefault,
+    padding: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "rgba(120,190,255,0.7)",
   },
-  accountRowSelected: {
-    backgroundColor: Colors.bgPrimarySubtle,
-    borderColor: Colors.actionPrimary,
+  accountRowSelected: { borderColor: GREEN, borderWidth: 2 },
+  accountName: { fontFamily: "Roboto_500Medium", fontSize: 15, color: "#FFFFFF" },
+  accountSub: {
+    fontFamily: "Roboto_400Regular",
+    fontSize: 11,
+    color: "#FFFFFF",
+    marginTop: 2,
   },
 
   // Summary
   summaryCard: {
     flexDirection: "row",
     alignItems: "flex-start",
-    gap: spacing.space2,
-    backgroundColor: Colors.statusSuccessBg,
+    gap: 8,
+    marginTop: 16,
+    backgroundColor: "rgba(10,30,80,0.55)",
     borderWidth: 1,
-    borderColor: Colors.palette.green,
-    borderRadius: 12,
+    borderColor: SKY,
+    borderRadius: 18,
     padding: 14,
   },
   summaryText: {
     flex: 1,
-    ...typeScale.bodySM,
-    color: Colors.textMuted,
+    fontFamily: "Roboto_400Regular",
+    fontSize: 12.5,
+    color: "#FFFFFF",
     lineHeight: 18,
   },
-  summaryHighlight: { color: Colors.textPrimary, fontWeight: "700" },
+  summaryHighlight: { fontFamily: "Roboto_700Bold", color: "#FFFFFF" },
 
-  // Submit
-  submitWrap: {
-    paddingTop: spacing.space3,
-    paddingBottom: spacing.scrollBottomPadding,
+  // Primary button
+  primaryBtn: {
+    marginTop: 20,
+    height: 46,
+    borderRadius: 10,
+    backgroundColor: GREEN,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
   },
+  primaryBtnText: { fontFamily: "Roboto_700Bold", fontSize: 15, color: NAVY },
+  btnDisabled: { opacity: 0.5 },
 
   // PIN modal
   modalOverlay: {
@@ -569,106 +586,64 @@ const styles = StyleSheet.create({
     justifyContent: "flex-end",
   },
   pinSheet: {
-    backgroundColor: Colors.bgSurface,
+    width: "100%",
+    maxWidth: 460,
+    alignSelf: "center",
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
-    borderTopWidth: 1,
-    borderLeftWidth: 1,
-    borderRightWidth: 1,
-    borderColor: Colors.palette.redT25,
-    paddingHorizontal: spacing.space6,
-    paddingTop: spacing.space6,
-    paddingBottom: spacing.space8,
-    gap: spacing.space4,
+    borderWidth: 1,
+    borderColor: "rgba(120,190,255,0.7)",
+    paddingHorizontal: 24,
+    paddingTop: 24,
+    paddingBottom: 32,
+    gap: 16,
   },
-  pinSheetHeader: {
-    alignItems: "center",
-    gap: spacing.space2,
-  },
+  pinSheetHeader: { alignItems: "center", gap: 8 },
   pinIconWrap: {
     width: 56,
     height: 56,
     borderRadius: 28,
-    backgroundColor: Colors.bgPrimarySubtle,
+    backgroundColor: "rgba(10,30,80,0.55)",
     borderWidth: 1,
-    borderColor: Colors.palette.redT25,
+    borderColor: SKY,
     alignItems: "center",
     justifyContent: "center",
-    marginBottom: spacing.space2,
+    marginBottom: 8,
   },
   pinTitle: {
-    ...typeScale.headingMD,
-    color: Colors.textPrimary,
+    fontFamily: "Roboto_700Bold",
+    fontSize: 18,
+    color: "#FFFFFF",
     textAlign: "center",
   },
   pinSubtitle: {
-    ...typeScale.bodySM,
-    color: Colors.textMuted,
+    fontFamily: "Roboto_400Regular",
+    fontSize: 12.5,
+    color: "#FFFFFF",
     textAlign: "center",
     lineHeight: 18,
   },
-
-  // PIN summary row
-  pinSummaryRow: {
-    flexDirection: "row",
-    backgroundColor: Colors.bgElevated,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Colors.borderSubtle,
-    padding: spacing.space4,
-    gap: spacing.space3,
-  },
-  pinSummaryDivider: {
-    width: 1,
-    backgroundColor: Colors.borderSubtle,
-  },
-  pinSummaryLabel: {
-    ...typeScale.caption,
-    color: Colors.textMuted,
-    marginBottom: 4,
-  },
-  pinSummaryValue: {
-    ...typeScale.labelMD,
-    color: Colors.textPrimary,
-  },
-
-  // PIN input
-  pinInput: {
-    alignSelf: "center",
-  },
-  // PIN status
+  pinInput: { alignSelf: "center" },
   pinStatusRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 6,
-    marginTop: -spacing.space2,
+    marginTop: -8,
   },
-  pinStatusText: {
-    ...typeScale.bodySM,
-    fontWeight: "600",
-  },
-
-  // PIN actions
-  pinActions: {
-    flexDirection: "row",
-    gap: spacing.space3,
-    marginTop: spacing.space2,
-  },
-  pinCancelBtn: {
-    flex: 1,
-    height: 56,
-    borderRadius: 999,
-    borderWidth: 1.5,
-    borderColor: Colors.borderDefault,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  pinCancelText: {
-    ...typeScale.labelLG,
-    color: Colors.textSecondary,
-  },
+  pinStatusText: { fontFamily: "Roboto_500Medium", fontSize: 13 },
+  pinActions: { flexDirection: "row", gap: 12, marginTop: 8 },
+  pinCancelBtn: { flex: 1, height: 46, borderRadius: 10, overflow: "hidden" },
+  pinBtnFill: { flex: 1, alignItems: "center", justifyContent: "center" },
+  pinCancelText: { fontFamily: "Roboto_500Medium", fontSize: 15, color: "#FFFFFF" },
   pinConfirmBtn: {
     flex: 2,
+    height: 46,
+    borderRadius: 10,
+    backgroundColor: GREEN,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
   },
 });

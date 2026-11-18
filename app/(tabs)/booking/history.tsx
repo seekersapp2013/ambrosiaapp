@@ -172,7 +172,7 @@ export default function HistoryScreen() {
     <AppBackground>
       <ScreenHeader
         title="Booking History"
-        onBack={() => router.replace("/(tabs)/booking" as any)}
+        backFallback="/(tabs)/booking"
       />
 
       <MobileCard>

@@ -14,6 +14,9 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
+import { AppBackground } from "@/components/AppBackground";
+import { ScreenHeader } from "@/components/ui/ScreenHeader";
+import { useNavigationHistory } from "@/context/NavigationHistoryContext";
 import { TierBadge } from "@/components/tier/TierBadge";
 import { VerifiedBadge } from "@/components/tier/VerifiedBadge";
 import { AskProviderModal } from "@/components/provider/AskProviderModal";
@@ -32,6 +35,7 @@ function formatTime(t: string): string {
 
 export default function ProviderProfileByUsernameScreen() {
   const router = useRouter();
+  const history = useNavigationHistory();
   const { username } = useLocalSearchParams<{ username: string }>();
 
   const [activeTab, setActiveTab] = useState<"content" | "events" | "circles" | "learn" | "reviews">("content");
@@ -43,25 +47,31 @@ export default function ProviderProfileByUsernameScreen() {
 
   if (providerData === undefined) {
     return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#00BFA6" />
-        <Text style={styles.loadingText}>Loading Provider Profile...</Text>
-      </View>
+      <AppBackground style={styles.screen}>
+        <ScreenHeader title="Provider Profile" backFallback="/(tabs)/booking" onBack={() => history.goBack(router, "/(tabs)/booking")} />
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator size="large" color="#559EFD" />
+          <Text style={styles.loadingText}>Loading Provider Profile...</Text>
+        </View>
+      </AppBackground>
     );
   }
 
   if (!providerData) {
     return (
-      <View style={styles.loadingContainer}>
-        <Ionicons name="person-remove-outline" size={48} color="#F59E0B" />
-        <Text style={styles.errorTitle}>Provider Not Found</Text>
-        <Text style={styles.errorSub}>
-          The user @{username} does not exist or is not a registered healthcare provider.
-        </Text>
-        <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
-          <Text style={styles.backBtnText}>Go Back</Text>
-        </TouchableOpacity>
-      </View>
+      <AppBackground style={styles.screen}>
+        <ScreenHeader title="Provider Profile" backFallback="/(tabs)/booking" onBack={() => history.goBack(router, "/(tabs)/booking")} />
+        <View style={styles.loadingContainer}>
+          <Ionicons name="person-remove-outline" size={48} color="#F59E0B" />
+          <Text style={styles.errorTitle}>Provider Not Found</Text>
+          <Text style={styles.errorSub}>
+            The user @{username} does not exist or is not a registered healthcare provider.
+          </Text>
+          <TouchableOpacity style={styles.backBtn} onPress={() => history.goBack(router, "/(tabs)/booking")}>
+            <Text style={styles.backBtnText}>Go Back</Text>
+          </TouchableOpacity>
+        </View>
+      </AppBackground>
     );
   }
 
@@ -81,17 +91,18 @@ export default function ProviderProfileByUsernameScreen() {
   };
 
   return (
-    <View style={styles.screen}>
+    <AppBackground style={styles.screen}>
       {/* Navigation Bar */}
-      <View style={styles.navHeader}>
-        <TouchableOpacity style={styles.navBack} onPress={() => router.back()}>
-          <Ionicons name="arrow-back" size={24} color="#FFFFFF" />
-        </TouchableOpacity>
-        <Text style={styles.navTitle}>@{providerData.username}</Text>
-        <TouchableOpacity style={styles.navBack} onPress={handleShareProfile}>
-          <Ionicons name="share-outline" size={22} color="#FFFFFF" />
-        </TouchableOpacity>
-      </View>
+      <ScreenHeader
+        title={`@${providerData.username}`}
+        backFallback="/(tabs)/booking"
+        onBack={() => history.goBack(router, "/(tabs)/booking")}
+        trailing={
+          <TouchableOpacity style={styles.navBack} onPress={handleShareProfile}>
+            <Ionicons name="share-outline" size={22} color="#FFFFFF" />
+          </TouchableOpacity>
+        }
+      />
 
       <ScrollView contentContainerStyle={styles.scrollContent}>
         {/* Hero Card */}
@@ -381,18 +392,18 @@ export default function ProviderProfileByUsernameScreen() {
         courses={providerData.courses}
         onClose={() => setAskModalOpen(false)}
       />
-    </View>
+    </AppBackground>
   );
 }
 
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: "#0A0A15",
+    backgroundColor: "transparent",
   },
   loadingContainer: {
     flex: 1,
-    backgroundColor: "#0A0A15",
+    backgroundColor: "transparent",
     justifyContent: "center",
     alignItems: "center",
     padding: spacing.lg,

@@ -19,6 +19,9 @@ import { TierRequirements } from "@/components/tier/TierRequirements";
 import { TierHistory } from "@/components/tier/TierHistory";
 import { QualificationManager } from "@/components/tier/QualificationManager";
 import { VerificationManager } from "@/components/tier/VerificationManager";
+import { AppBackground } from "@/components/AppBackground";
+import { ScreenHeader } from "@/components/ui/ScreenHeader";
+import { useNavigationHistory } from "@/context/NavigationHistoryContext";
 import { Colors } from "@/tokens/colors";
 import { typeScale } from "@/tokens/typography";
 import { spacing } from "@/tokens/spacing";
@@ -26,6 +29,7 @@ import { radius } from "@/tokens/radius";
 
 export default function TierDashboardScreen() {
   const router = useRouter();
+  const history = useNavigationHistory();
   const dashboard = useQuery(api.tierDashboard.getMyTierDashboard);
   const [activeTab, setActiveTab] = React.useState<"overview" | "credentials" | "verification">(
     "overview"
@@ -33,38 +37,37 @@ export default function TierDashboardScreen() {
 
   if (dashboard === undefined) {
     return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#00BFA6" />
-        <Text style={styles.loadingText}>Loading Provider Recognition Dashboard...</Text>
-      </View>
+      <AppBackground style={{ flex: 1 }}>
+        <ScreenHeader title="Provider Tier Dashboard" backFallback="/(tabs)/booking" />
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator size="large" color="#00BFA6" />
+          <Text style={styles.loadingText}>Loading Provider Recognition Dashboard...</Text>
+        </View>
+      </AppBackground>
     );
   }
 
   if (!dashboard) {
     return (
-      <View style={styles.loadingContainer}>
-        <Ionicons name="alert-circle-outline" size={48} color="#F59E0B" />
-        <Text style={styles.errorTitle}>Provider Subscription Required</Text>
-        <Text style={styles.errorSub}>
-          You must be an active registered provider to view recognition tiers.
-        </Text>
-        <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
-          <Text style={styles.backBtnText}>Go Back</Text>
-        </TouchableOpacity>
-      </View>
+      <AppBackground style={{ flex: 1 }}>
+        <ScreenHeader title="Provider Tier Dashboard" backFallback="/(tabs)/booking" />
+        <View style={styles.loadingContainer}>
+          <Ionicons name="alert-circle-outline" size={48} color="#F59E0B" />
+          <Text style={styles.errorTitle}>Provider Subscription Required</Text>
+          <Text style={styles.errorSub}>
+            You must be an active registered provider to view recognition tiers.
+          </Text>
+          <TouchableOpacity style={styles.backBtn} onPress={() => history.goBack(router, "/(tabs)/booking")}>
+            <Text style={styles.backBtnText}>Go Back</Text>
+          </TouchableOpacity>
+        </View>
+      </AppBackground>
     );
   }
 
   return (
-    <View style={styles.screen}>
-      {/* Navigation Header */}
-      <View style={styles.navHeader}>
-        <TouchableOpacity style={styles.navBack} onPress={() => router.back()}>
-          <Ionicons name="arrow-back" size={24} color="#FFFFFF" />
-        </TouchableOpacity>
-        <Text style={styles.navTitle}>Provider Tier Dashboard</Text>
-        <View style={{ width: 24 }} />
-      </View>
+    <AppBackground style={{ flex: 1 }}>
+      <ScreenHeader title="Provider Tier Dashboard" backFallback="/(tabs)/booking" />
 
       {/* Sub-tab Filter Pills */}
       <View style={styles.tabContainer}>
@@ -144,18 +147,16 @@ export default function TierDashboardScreen() {
 
         {activeTab === "verification" && <VerificationManager />}
       </ScrollView>
-    </View>
+    </AppBackground>
   );
 }
 
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: "#0A0A15",
   },
   loadingContainer: {
     flex: 1,
-    backgroundColor: "#0A0A15",
     justifyContent: "center",
     alignItems: "center",
     padding: spacing.lg,

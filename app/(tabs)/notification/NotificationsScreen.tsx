@@ -30,6 +30,7 @@ import { typeScale } from "@/tokens/typography";
 import { spacing } from "@/tokens/spacing";
 import { radius } from "@/tokens/radius";
 import { AppBackground } from "@/components/AppBackground";
+import { TopNav } from "@/components/TopNav";
 import { MobileCard } from "@/components/MobileCard";
 import { EmptyStateCard } from "@/components/ui/Card";
 import { NotificationContextModal } from "@/components/NotificationContextModal";
@@ -154,12 +155,6 @@ export function NotificationsScreen({
   const [refreshing, setRefreshing] = useState(false);
   const [contextModal, setContextModal] = useState<NotificationContextModalData | null>(null);
 
-  // Header always uses dark navy for contrast (same as TopNav)
-  const headerBg = '#0F0F1E';
-  const headerText = '#FFFFFF';
-  const headerIcon = '#D1D5DB';
-  const headerBorder = 'rgba(198,34,41,0.35)';
-
   const notifications = useQuery(api.notifications.getMyNotifications, {
     limit: 50,
     category: activeCategory === "all" ? undefined : activeCategory,
@@ -211,11 +206,9 @@ export function NotificationsScreen({
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    // Convex queries auto-refresh; just give a brief visual delay
     setTimeout(() => setRefreshing(false), 600);
   }, []);
 
-  // ── Deep-link routing based on notification type + metadata ──────────────
   const handleNotificationPress = useCallback(
     (notif: any) => {
       navigateToNotificationTarget(router, notif, setContextModal, (id) => {
@@ -230,19 +223,19 @@ export function NotificationsScreen({
   return (
     <AppBackground style={styles.root}>
       <MobileCard style={styles.mobileCard} containerStyle={styles.mobileCardContainer}>
-        {/* ── Header ── */}
-        <View style={[styles.header, { paddingTop: insets.top + spacing.space3, backgroundColor: headerBg, borderBottomColor: headerBorder }]}>
+        <TopNav showBackButton={false} feedLabel="NOTIFICATIONS" />
+
+        {/* ── Sub-Header ── */}
+        <View style={styles.header}>
           <TouchableOpacity
             onPress={onBack}
-            style={styles.headerBtn}
+            style={styles.backRow}
+            activeOpacity={0.75}
             accessibilityRole="button"
             accessibilityLabel="Go back"
           >
-            <Ionicons name="arrow-back" size={22} color={headerIcon} />
-          </TouchableOpacity>
-
-          <View style={styles.headerCenter}>
-            <Text style={[styles.headerTitle, { color: headerText }]} allowFontScaling={false}>
+            <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
+            <Text style={styles.headerTitle} allowFontScaling={false}>
               Notifications
             </Text>
             {(unreadCount ?? 0) > 0 && (
@@ -252,7 +245,7 @@ export function NotificationsScreen({
                 </Text>
               </View>
             )}
-          </View>
+          </TouchableOpacity>
 
           <View style={styles.headerActions}>
             {(unreadCount ?? 0) > 0 && (
@@ -262,7 +255,7 @@ export function NotificationsScreen({
                 accessibilityRole="button"
                 accessibilityLabel="Mark all as read"
               >
-                <Ionicons name="checkmark-done" size={20} color={C.actionPrimary} />
+                <Ionicons name="checkmark-done" size={20} color="#2CE51A" />
               </TouchableOpacity>
             )}
             <TouchableOpacity
@@ -271,48 +264,49 @@ export function NotificationsScreen({
               accessibilityRole="button"
               accessibilityLabel="Notification settings"
             >
-              <Ionicons name="settings-outline" size={20} color={headerIcon} />
+              <Ionicons name="settings-outline" size={20} color="#FFFFFF" />
             </TouchableOpacity>
           </View>
         </View>
 
         {/* ── Category filter ── */}
-        <View style={[styles.categoryBar, { backgroundColor: headerBg, borderBottomColor: headerBorder }]}>
+        <View style={styles.categoryBar}>
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.categoryScroll}
           >
-            {CATEGORIES.map((cat) => (
-              <TouchableOpacity
-                key={cat.id}
-                onPress={() => setActiveCategory(cat.id)}
-                style={[
-                  styles.categoryChip,
-                  { backgroundColor: C.isDark ? C.bgElevated : '#171730', borderColor: C.isDark ? C.borderSubtle : 'rgba(255,255,255,0.12)' },
-                  activeCategory === cat.id && styles.categoryChipActive,
-                ]}
-                accessibilityRole="button"
-                accessibilityLabel={cat.label}
-                accessibilityState={{ selected: activeCategory === cat.id }}
-              >
-                <Ionicons
-                  name={cat.icon}
-                  size={13}
-                  color={activeCategory === cat.id ? '#FFFFFF' : '#9CA3AF'}
-                />
-                <Text
+            {CATEGORIES.map((cat) => {
+              const active = activeCategory === cat.id;
+              return (
+                <TouchableOpacity
+                  key={cat.id}
+                  onPress={() => setActiveCategory(cat.id)}
                   style={[
-                    styles.categoryChipText,
-                    { color: '#9CA3AF' },
-                    activeCategory === cat.id && { color: '#FFFFFF' },
+                    styles.categoryChip,
+                    active && styles.categoryChipActive,
                   ]}
-                  allowFontScaling={false}
+                  accessibilityRole="button"
+                  accessibilityLabel={cat.label}
+                  accessibilityState={{ selected: active }}
                 >
-                  {cat.label}
-                </Text>
-              </TouchableOpacity>
-            ))}
+                  <Ionicons
+                    name={cat.icon}
+                    size={13}
+                    color="#0B2253"
+                  />
+                  <Text
+                    style={[
+                      styles.categoryChipText,
+                      active && styles.categoryChipTextActive,
+                    ]}
+                    allowFontScaling={false}
+                  >
+                    {cat.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
           </ScrollView>
         </View>
 
@@ -440,16 +434,26 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "space-between",
     paddingHorizontal: spacing.space4,
-    paddingBottom: spacing.space3,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.borderSubtle,
+    paddingTop: 4,
+    paddingBottom: spacing.space2,
     gap: spacing.space2,
+  },
+  backRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingVertical: 4,
+    flex: 1,
   },
   headerBtn: {
     width: 36,
     height: 36,
-    borderRadius: 18,
+    borderRadius: 10,
+    backgroundColor: "rgba(16, 53, 126, 0.75)",
+    borderWidth: 1,
+    borderColor: "rgba(85, 158, 253, 0.4)",
     alignItems: "center",
     justifyContent: "center",
   },
@@ -460,11 +464,13 @@ const styles = StyleSheet.create({
     gap: spacing.space2,
   },
   headerTitle: {
-    ...typeScale.headingMD,
-    color: Colors.textPrimary,
+    fontFamily: "Roboto_500Medium",
+    fontSize: 15,
+    fontWeight: "600",
+    color: "#FFFFFF",
   },
   unreadBadge: {
-    backgroundColor: Colors.actionPrimary,
+    backgroundColor: "#2CE51A",
     borderRadius: radius.radiusFull,
     minWidth: 20,
     height: 20,
@@ -474,25 +480,24 @@ const styles = StyleSheet.create({
   },
   unreadBadgeText: {
     ...typeScale.caption,
-    color: Colors.textPrimary,
+    color: "#001233",
     fontWeight: "700",
   },
   headerActions: {
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing.space1,
+    gap: spacing.space2,
   },
 
   // Category bar — fixed height so it never stretches
   categoryBar: {
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.borderSubtle,
-    height: 52,
+    height: 48,
     justifyContent: "center",
+    marginBottom: 4,
   },
   categoryScroll: {
     paddingHorizontal: spacing.space4,
-    paddingVertical: spacing.space2,
+    paddingVertical: spacing.space1,
     gap: spacing.space2,
     alignItems: "center",
   },
@@ -500,24 +505,23 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
-    paddingHorizontal: spacing.space3,
+    paddingHorizontal: 14,
     paddingVertical: 7,
     borderRadius: radius.radiusFull,
-    backgroundColor: Colors.bgElevated,
-    borderWidth: 1,
-    borderColor: Colors.borderSubtle,
+    backgroundColor: "#559EFD",
     height: 34,
   },
   categoryChipActive: {
-    backgroundColor: Colors.actionPrimary,
-    borderColor: Colors.actionPrimary,
+    backgroundColor: "#FFFFFF",
   },
   categoryChipText: {
     ...typeScale.labelSM,
-    color: Colors.iconSecondary,
+    color: "#0B2253",
+    fontWeight: "600",
   },
   categoryChipTextActive: {
-    color: Colors.textPrimary,
+    color: "#0B2253",
+    fontWeight: "700",
   },
 
   // Loading

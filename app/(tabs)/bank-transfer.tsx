@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+﻿import React, { useState, useEffect, useMemo } from "react";
 import {
   View, Text, StyleSheet, ScrollView, ActivityIndicator,
   Alert, KeyboardAvoidingView, Platform, TouchableOpacity,
@@ -8,23 +8,22 @@ import { useAction, useQuery } from "convex/react";
 import * as Clipboard from "expo-clipboard";
 import { api } from "@/convex/_generated/api";
 import { Ionicons } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
 import { useColors } from "@/hooks/useColors";
-import { typeScale } from "@/tokens/typography";
 import { spacing } from "@/tokens/spacing";
 import { AppBackground } from "@/components/AppBackground";
-import { ScreenHeader } from "@/components/ui/ScreenHeader";
-import { PrimaryButton } from "@/components/ui/Button";
+import { TopNav } from "@/components/TopNav";
+import { useNavigationHistory } from "@/context/NavigationHistoryContext";
 import { AppInput } from "@/components/ui/Input";
-import { BaseCard } from "@/components/ui/Card";
-import { MobileCard } from "@/components/MobileCard";
 
 const COOLDOWN_SECONDS = 60;
 
 export default function BankTransferScreen() {
   const router = useRouter();
+  const history = useNavigationHistory();
   const C = useColors();
 
-  // ── Data ────────────────────────────────────────────────────────────────
+  // â”€â”€ Data â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const account = useQuery(
     (api as any)["wallets/dedicatedAccounts"].getMyDedicatedAccount,
     {},
@@ -33,7 +32,7 @@ export default function BankTransferScreen() {
   const provision = useAction((api as any).paystackDva.provisionDedicatedAccount);
   const reconcile = useAction((api as any).paystackDva.reconcileDedicatedDeposits);
 
-  // ── Profile prefill ───────────────────────────────────────────────────────
+  // â”€â”€ Profile prefill â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const profileName = (profile?.name ?? (profile?.user as any)?.name ?? "").trim();
   const profileEmail = ((profile?.user as any)?.email ?? "").trim();
   const profilePhone = ((profile as any)?.phoneNumber ?? (profile?.user as any)?.phone ?? "").trim();
@@ -44,7 +43,7 @@ export default function BankTransferScreen() {
     return [parts[0] ?? "", parts.slice(1).join(" ")];
   }, [profileName]);
 
-  // ── KYC form state (only for fields we don't already have) ─────────────────
+  // â”€â”€ KYC form state (only for fields we don't already have) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
@@ -52,7 +51,7 @@ export default function BankTransferScreen() {
   const [bvn, setBvn] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
-  // ── Manual reconcile state ──────────────────────────────────────────────────
+  // â”€â”€ Manual reconcile state â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const [checking, setChecking] = useState(false);
   const [cooldown, setCooldown] = useState(0);
 
@@ -128,7 +127,7 @@ export default function BankTransferScreen() {
     Alert.alert("Copied", `${label} copied to clipboard.`);
   };
 
-  // ── Loading ────────────────────────────────────────────────────────────────
+  // â”€â”€ Loading â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   if (account === undefined || profile === undefined) {
     return (
       <AppBackground style={{ flex: 1 }}>
@@ -143,227 +142,285 @@ export default function BankTransferScreen() {
   const isPending = account && account.status === "pending";
 
   return (
-    <AppBackground style={{ flex: 1 }}>
+    <AppBackground>
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
+        <TopNav />
         <ScrollView
           style={styles.scroll}
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
-          <MobileCard>
-            <ScreenHeader
-              title="Bank Transfer"
-              onBack={() => router.replace("/(tabs)/wallet")}
-            />
+          <TouchableOpacity
+            style={styles.backRow}
+            onPress={() => history.goBack(router, "/(tabs)/wallet")}
+            activeOpacity={0.8}
+          >
+            <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
+            <Text style={styles.backText}>Bank Transfer</Text>
+          </TouchableOpacity>
 
-            {/* ── ACTIVE: show dedicated account details ─────────────────────── */}
-            {isActive ? (
-              <>
-                <View style={[styles.infoBanner, { backgroundColor: C.statusInfoBg, borderColor: C.palette.blue }]}>
-                  <Ionicons name="information-circle-outline" size={16} color={C.statusInfo} />
-                  <Text style={[styles.infoText, { color: C.textMuted }]}>
-                    Transfer money to this account from any Nigerian bank. Your NGN wallet
-                    is credited automatically once the transfer is received.
-                  </Text>
+          {isActive ? (
+            <>
+              <LinearGradient
+                colors={["#16418F", "#0B2A63"]}
+                style={styles.bankCard}
+              >
+                <View style={styles.cardHeader}>
+                  <Ionicons name="business" size={22} color="#559EFD" />
+                  <Text style={styles.cardTitle}>Bank Transfer</Text>
+                </View>
+                <Text style={styles.hint}>Add money via mobile or internet banking</Text>
+
+                <Text style={styles.smallLabel}>Wallet Account Number</Text>
+                <View style={styles.numberRow}>
+                  <Text style={styles.accountNumber}>{account.accountNumber}</Text>
+                  <TouchableOpacity
+                    style={styles.copyPill}
+                    onPress={() => copy(account.accountNumber, "Account number")}
+                    activeOpacity={0.85}
+                  >
+                    <Text style={styles.copyPillText}>Copy Number</Text>
+                  </TouchableOpacity>
                 </View>
 
-                <BaseCard style={styles.section}>
-                  <Text style={[styles.sectionTitle, { color: C.textPrimary }]}>Your Dedicated Account</Text>
+                <View style={styles.divider} />
 
-                  <DetailRow label="Account Name" value={account.accountName} C={C} onCopy={() => copy(account.accountName, "Account name")} />
-                  <DetailRow label="Account Number" value={account.accountNumber} C={C} onCopy={() => copy(account.accountNumber, "Account number")} big />
-                  <DetailRow label="Bank" value={account.bankName} C={C} />
-                </BaseCard>
-
-                <View style={styles.submitWrap}>
-                  <PrimaryButton
-                    label={
-                      cooldown > 0
-                        ? `I have made Payment (${cooldown}s)`
-                        : "I have made Payment"
-                    }
-                    onPress={handleCheckPayment}
-                    loading={checking}
-                    disabled={cooldown > 0}
-                    color={C.statusSuccess}
-                    icon={<Ionicons name="refresh" size={18} color="#FFFFFF" />}
-                  />
-                  <Text style={[styles.helperText, { color: C.textMuted }]}>
-                    Already sent money? Tap to check for your deposit. Payments usually
-                    arrive automatically within a minute.
-                  </Text>
-                </View>
-              </>
-            ) : isPending ? (
-              /* ── PENDING: account being created ──────────────────────────── */
-              <BaseCard style={styles.section}>
-                <View style={styles.pendingWrap}>
-                  <ActivityIndicator color={C.actionPrimary} />
-                  <Text style={[styles.pendingTitle, { color: C.textPrimary }]}>
-                    Setting up your account
-                  </Text>
-                  <Text style={[styles.pendingText, { color: C.textMuted }]}>
-                    We're creating your dedicated bank account with Paystack. This usually
-                    takes a few seconds — your account details will appear here
-                    automatically.
-                  </Text>
-                </View>
-              </BaseCard>
-            ) : (
-              /* ── NO ACCOUNT: KYC form ────────────────────────────────────── */
-              <>
-                <View style={[styles.infoBanner, { backgroundColor: C.statusInfoBg, borderColor: C.palette.blue }]}>
-                  <Ionicons name="shield-checkmark-outline" size={16} color={C.statusInfo} />
-                  <Text style={[styles.infoText, { color: C.textMuted }]}>
-                    We'll create a dedicated NGN bank account for you to receive deposits.
-                    Your BVN is sent securely to Paystack for verification and is never
-                    stored by us.
-                  </Text>
+                <Text style={styles.smallLabel}>Account Name</Text>
+                <View style={styles.numberRow}>
+                  <Text style={styles.detailValue}>{account.accountName}</Text>
+                  <TouchableOpacity
+                    style={styles.copyIcon}
+                    onPress={() => copy(account.accountName, "Account name")}
+                    hitSlop={8}
+                    activeOpacity={0.7}
+                  >
+                    <Ionicons name="copy-outline" size={18} color="#559EFD" />
+                  </TouchableOpacity>
                 </View>
 
-                <BaseCard style={styles.section}>
-                  <Text style={[styles.sectionTitle, { color: C.textPrimary }]}>Verify Your Identity</Text>
+                <Text style={[styles.smallLabel, { marginTop: 12 }]}>Bank</Text>
+                <Text style={styles.detailValue}>{account.bankName}</Text>
+              </LinearGradient>
 
-                  {!firstFromProfile && (
-                    <AppInput
-                      label="First Name *"
-                      value={firstName}
-                      onChangeText={setFirstName}
-                      placeholder="First name"
-                      returnKeyType="next"
-                    />
-                  )}
-                  {!lastFromProfile && (
-                    <AppInput
-                      label="Last Name *"
-                      value={lastName}
-                      onChangeText={setLastName}
-                      placeholder="Last name"
-                      returnKeyType="next"
-                    />
-                  )}
-                  {!profileEmail && (
-                    <AppInput
-                      label="Email Address *"
-                      value={email}
-                      onChangeText={setEmail}
-                      placeholder="your@email.com"
-                      keyboardType="email-address"
-                      autoCapitalize="none"
-                      returnKeyType="next"
-                    />
-                  )}
-                  {!profilePhone && (
-                    <AppInput
-                      label="Phone Number *"
-                      value={phone}
-                      onChangeText={setPhone}
-                      placeholder="08121303854"
-                      keyboardType="phone-pad"
-                      returnKeyType="next"
-                    />
-                  )}
+              <View style={styles.infoBanner}>
+                <Ionicons name="information-circle-outline" size={16} color="#559EFD" />
+                <Text style={styles.infoText}>
+                  Transfer money to this account from any Nigerian bank. Your NGN wallet
+                  is credited automatically once the transfer is received.
+                </Text>
+              </View>
 
-                  <AppInput
-                    label="BVN (Bank Verification Number) *"
-                    value={bvn}
-                    onChangeText={(t) => setBvn(t.replace(/\D/g, "").slice(0, 11))}
-                    placeholder="11-digit BVN"
-                    keyboardType="number-pad"
-                    returnKeyType="done"
-                    hint="Dial *565*0# on your registered line to get your BVN."
-                    error={bvn.length > 0 && !bvnValid ? "BVN must be 11 digits" : undefined}
-                  />
-
-                  {(firstFromProfile || profileEmail || profilePhone) && (
-                    <View style={styles.profileConfirm}>
-                      <Ionicons name="checkmark-circle" size={16} color={C.statusSuccess} />
-                      <Text style={[styles.profileConfirmText, { color: C.statusSuccess }]}>
-                        Using details from your profile
+              <View style={styles.submitWrap}>
+                <TouchableOpacity
+                  style={[styles.primaryBtn, (cooldown > 0 || checking) && styles.btnDisabled]}
+                  onPress={handleCheckPayment}
+                  disabled={cooldown > 0 || checking}
+                  activeOpacity={0.85}
+                >
+                  {checking ? (
+                    <ActivityIndicator color="#0B2253" />
+                  ) : (
+                    <>
+                      <Ionicons name="refresh" size={18} color="#0B2253" />
+                      <Text style={styles.primaryBtnText}>
+                        {cooldown > 0
+                          ? `I have made Payment (${cooldown}s)`
+                          : "I have made Payment"}
                       </Text>
-                    </View>
+                    </>
                   )}
-                </BaseCard>
+                </TouchableOpacity>
+                <Text style={styles.helperText}>
+                  Already sent money? Tap to check for your deposit. Payments usually
+                  arrive automatically within a minute.
+                </Text>
+              </View>
+            </>
+          ) : isPending ? (
+            <View style={styles.panel}>
+              <View style={styles.pendingWrap}>
+                <ActivityIndicator color="#559EFD" />
+                <Text style={styles.pendingTitle}>Setting up your account</Text>
+                <Text style={styles.pendingText}>
+                  We're creating your dedicated bank account with Paystack. This usually
+                  takes a few seconds — your account details will appear here
+                  automatically.
+                </Text>
+              </View>
+            </View>
+          ) : (
+            <>
+              <View style={styles.infoBanner}>
+                <Ionicons name="shield-checkmark-outline" size={16} color="#559EFD" />
+                <Text style={styles.infoText}>
+                  We'll create a dedicated NGN bank account for you to receive deposits.
+                  Your BVN is sent securely to Paystack for verification and is never
+                  stored by us.
+                </Text>
+              </View>
 
-                <View style={styles.submitWrap}>
-                  <PrimaryButton
-                    label="Create Bank Account"
-                    onPress={handleProvision}
-                    loading={submitting}
-                    disabled={!kycValid}
-                    color={C.statusSuccess}
-                    icon={<Ionicons name="business-outline" size={18} color="#FFFFFF" />}
+              <View style={styles.panel}>
+                <Text style={styles.sectionTitle}>Verify Your Identity</Text>
+
+                {!firstFromProfile && (
+                  <AppInput
+                    label="First Name *"
+                    value={firstName}
+                    onChangeText={setFirstName}
+                    placeholder="First name"
+                    returnKeyType="next"
                   />
-                </View>
-              </>
-            )}
-          </MobileCard>
+                )}
+                {!lastFromProfile && (
+                  <AppInput
+                    label="Last Name *"
+                    value={lastName}
+                    onChangeText={setLastName}
+                    placeholder="Last name"
+                    returnKeyType="next"
+                  />
+                )}
+                {!profileEmail && (
+                  <AppInput
+                    label="Email Address *"
+                    value={email}
+                    onChangeText={setEmail}
+                    placeholder="your@email.com"
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                    returnKeyType="next"
+                  />
+                )}
+                {!profilePhone && (
+                  <AppInput
+                    label="Phone Number *"
+                    value={phone}
+                    onChangeText={setPhone}
+                    placeholder="08121303854"
+                    keyboardType="phone-pad"
+                    returnKeyType="next"
+                  />
+                )}
+
+                <AppInput
+                  label="BVN (Bank Verification Number) *"
+                  value={bvn}
+                  onChangeText={(t) => setBvn(t.replace(/\D/g, "").slice(0, 11))}
+                  placeholder="11-digit BVN"
+                  keyboardType="number-pad"
+                  returnKeyType="done"
+                  hint="Dial *565*0# on your registered line to get your BVN."
+                  error={bvn.length > 0 && !bvnValid ? "BVN must be 11 digits" : undefined}
+                />
+
+                {(firstFromProfile || profileEmail || profilePhone) && (
+                  <View style={styles.profileConfirm}>
+                    <Ionicons name="checkmark-circle" size={16} color="#2CE51A" />
+                    <Text style={styles.profileConfirmText}>Using details from your profile</Text>
+                  </View>
+                )}
+              </View>
+
+              <View style={styles.submitWrap}>
+                <TouchableOpacity
+                  style={[styles.primaryBtn, (!kycValid || submitting) && styles.btnDisabled]}
+                  onPress={handleProvision}
+                  disabled={!kycValid || submitting}
+                  activeOpacity={0.85}
+                >
+                  {submitting ? (
+                    <ActivityIndicator color="#0B2253" />
+                  ) : (
+                    <>
+                      <Ionicons name="business-outline" size={18} color="#0B2253" />
+                      <Text style={styles.primaryBtnText}>Create Bank Account</Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+              </View>
+            </>
+          )}
         </ScrollView>
       </KeyboardAvoidingView>
     </AppBackground>
   );
 }
 
-function DetailRow({
-  label, value, C, onCopy, big,
-}: {
-  label: string;
-  value: string;
-  C: ReturnType<typeof useColors>;
-  onCopy?: () => void;
-  big?: boolean;
-}) {
-  return (
-    <View style={[styles.detailRow, { borderBottomColor: C.borderSubtle }]}>
-      <View style={{ flex: 1 }}>
-        <Text style={[styles.detailLabel, { color: C.textMuted }]}>{label}</Text>
-        <Text style={[big ? styles.detailValueBig : styles.detailValue, { color: C.textPrimary }]}>
-          {value}
-        </Text>
-      </View>
-      {onCopy && (
-        <TouchableOpacity onPress={onCopy} hitSlop={8} style={styles.copyBtn} activeOpacity={0.7}>
-          <Ionicons name="copy-outline" size={18} color={C.actionPrimary} />
-        </TouchableOpacity>
-      )}
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   scroll: { flex: 1 },
-  scrollContent: { padding: spacing.space4, gap: spacing.space4 },
+  scrollContent: {
+    width: "100%", maxWidth: 460, alignSelf: "center",
+    paddingHorizontal: 18, paddingTop: 8, gap: 14,
+    paddingBottom: spacing.scrollBottomPadding,
+  },
   center: { flex: 1, alignItems: "center", justifyContent: "center" },
 
-  infoBanner: {
-    flexDirection: "row", alignItems: "flex-start", gap: spacing.space2,
-    borderWidth: 1, borderRadius: 12, padding: 14,
-  },
-  infoText: { flex: 1, ...typeScale.bodySM, lineHeight: 18 },
+  backRow: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 4 },
+  backText: { color: "#FFFFFF", fontFamily: "Roboto_400Regular", fontSize: 14 },
 
-  section: { flexDirection: "column", alignItems: "stretch", marginBottom: 0 },
-  sectionTitle: { ...typeScale.headingMD, marginBottom: spacing.space3 },
+  bankCard: {
+    borderRadius: 14, borderWidth: 1, borderColor: "rgba(120,190,255,0.7)", padding: 16,
+  },
+  cardHeader: { flexDirection: "row", alignItems: "center", gap: 8 },
+  cardTitle: { color: "#FFFFFF", fontFamily: "Roboto_700Bold", fontSize: 16 },
+  hint: {
+    color: "rgba(255,255,255,0.75)", fontFamily: "Roboto_400Regular",
+    fontSize: 12, marginTop: 4, marginBottom: 16,
+  },
+  smallLabel: { color: "#FFFFFF", fontFamily: "Roboto_400Regular", fontSize: 12, marginBottom: 4 },
+  numberRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
+  accountNumber: {
+    color: "#FFFFFF", fontFamily: "Roboto_700Bold", fontSize: 18, letterSpacing: 1, flex: 1,
+  },
+  copyPill: {
+    backgroundColor: "#2CE51A", borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6,
+  },
+  copyPillText: { color: "#0B2253", fontFamily: "Roboto_700Bold", fontSize: 11 },
+  copyIcon: { padding: 4 },
+  divider: { height: 1, backgroundColor: "rgba(120,190,255,0.3)", marginVertical: 14 },
+  detailValue: { color: "#FFFFFF", fontFamily: "Roboto_500Medium", fontSize: 14, flex: 1 },
+
+  infoBanner: {
+    flexDirection: "row", alignItems: "flex-start", gap: 8,
+    borderWidth: 1, borderRadius: 18, padding: 14,
+    borderColor: "#559EFD", backgroundColor: "rgba(10,30,80,0.55)",
+  },
+  infoText: {
+    flex: 1, color: "rgba(255,255,255,0.85)", fontFamily: "Roboto_400Regular",
+    fontSize: 12, lineHeight: 18,
+  },
+
+  panel: {
+    borderRadius: 18, borderWidth: 1, borderColor: "#559EFD",
+    backgroundColor: "rgba(10,30,80,0.55)", padding: 16,
+  },
+  sectionTitle: {
+    color: "#FFFFFF", fontFamily: "Roboto_700Bold", fontSize: 16, marginBottom: 12,
+  },
 
   profileConfirm: { flexDirection: "row", alignItems: "center", gap: 6, paddingTop: 4 },
-  profileConfirmText: { ...typeScale.bodySM, fontWeight: "500" },
+  profileConfirmText: { color: "#2CE51A", fontFamily: "Roboto_500Medium", fontSize: 12 },
 
-  detailRow: {
-    flexDirection: "row", alignItems: "center",
-    paddingVertical: 12, borderBottomWidth: 1,
+  pendingWrap: { alignItems: "center", gap: 12, paddingVertical: 16 },
+  pendingTitle: { color: "#FFFFFF", fontFamily: "Roboto_700Bold", fontSize: 16 },
+  pendingText: {
+    color: "rgba(255,255,255,0.8)", fontFamily: "Roboto_400Regular",
+    fontSize: 12, textAlign: "center", lineHeight: 18,
   },
-  detailLabel: { ...typeScale.caption, marginBottom: 4 },
-  detailValue: { ...typeScale.labelMD, fontWeight: "600" },
-  detailValueBig: { ...typeScale.headingMD, fontWeight: "700", letterSpacing: 1 },
-  copyBtn: { padding: 8 },
 
-  pendingWrap: { alignItems: "center", gap: spacing.space3, paddingVertical: spacing.space4 },
-  pendingTitle: { ...typeScale.headingSM },
-  pendingText: { ...typeScale.bodySM, textAlign: "center", lineHeight: 18 },
-
-  submitWrap: { paddingTop: spacing.space2, paddingBottom: spacing.scrollBottomPadding, gap: spacing.space3 },
-  helperText: { ...typeScale.bodySM, textAlign: "center", lineHeight: 18 },
+  submitWrap: { gap: 12 },
+  primaryBtn: {
+    height: 44, borderRadius: 10, backgroundColor: "#2CE51A",
+    flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8,
+  },
+  primaryBtnText: { color: "#0B2253", fontFamily: "Roboto_700Bold", fontSize: 14 },
+  btnDisabled: { opacity: 0.5 },
+  helperText: {
+    color: "rgba(255,255,255,0.75)", fontFamily: "Roboto_400Regular",
+    fontSize: 12, textAlign: "center", lineHeight: 18,
+  },
 });

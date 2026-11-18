@@ -99,6 +99,9 @@ export function PrimaryButton({
   const C = useColors();
   const isDisabled = disabled || loading;
 
+  const bgColor = color ?? '#2CE51A';
+  const useDarkLabel = !color || color === '#2CE51A' || color === '#00E600' || color === '#559EFD';
+
   return (
     <Animated.View style={[{ transform: [{ scale }], opacity }, style]}>
       <Pressable
@@ -111,21 +114,21 @@ export function PrimaryButton({
         accessibilityState={{ disabled: isDisabled, busy: loading }}
         style={[
           staticStyles.primary,
-          { backgroundColor: color ?? C.actionPrimary },
+          { backgroundColor: bgColor },
           elevation.elevation2,
-          coloredShadow.shadowPrimary,
-          isDisabled && { backgroundColor: C.actionPrimaryDisabled },
+          isDisabled && { opacity: 0.45 },
         ]}
         {...rest}
       >
         {loading ? (
-          <ActivityIndicator color="#FFFFFF" size="small" />
+          <ActivityIndicator color={useDarkLabel ? '#001233' : '#FFFFFF'} size="small" />
         ) : (
           <View style={staticStyles.btnInner}>
             {icon}
             <Text
               style={[
                 staticStyles.primaryLabel,
+                { color: useDarkLabel ? '#001233' : '#FFFFFF' },
                 isDisabled && staticStyles.primaryLabelDisabled,
                 labelStyle,
               ]}
@@ -171,9 +174,12 @@ export function SecondaryButton({
         accessibilityState={{ disabled: isDisabled, busy: loading }}
         style={({ pressed }) => [
           staticStyles.secondary,
-          { borderColor: C.actionSecondaryBorder },
-          pressed && { backgroundColor: C.isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.04)' },
-          isDisabled && { borderColor: C.isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)' },
+          {
+            backgroundColor: C.isDark ? '#10357E' : 'transparent',
+            borderColor: C.isDark ? 'rgba(120, 190, 255, 0.55)' : C.actionSecondaryBorder,
+          },
+          pressed && { backgroundColor: C.isDark ? '#1847A0' : 'rgba(0,0,0,0.04)' },
+          isDisabled && { opacity: 0.45 },
         ]}
         {...rest}
       >
@@ -436,33 +442,35 @@ const staticStyles = StyleSheet.create({
 
   // Primary
   primary: {
-    height: 56,
-    borderRadius: radius.radiusFull,
+    height: 46,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 24,
+    paddingHorizontal: 20,
   },
   primaryLabel: {
     ...typeScale.labelLG,
-    color: '#FFFFFF',
+    fontWeight: '700',
+    color: '#001233',
   },
   primaryLabelDisabled: {
-    color: 'rgba(255,255,255,0.40)',
+    opacity: 0.6,
   },
 
   // Secondary
   secondary: {
-    height: 56,
-    borderRadius: radius.radiusFull,
-    backgroundColor: 'transparent',
-    borderWidth: 1.5,
+    height: 46,
+    borderRadius: 10,
+    backgroundColor: '#10357E',
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 24,
-    minWidth: 120,
+    paddingHorizontal: 20,
+    minWidth: 110,
   },
   secondaryLabel: {
     ...typeScale.labelLG,
+    fontWeight: '700',
   },
 
   // Ghost
@@ -470,7 +478,7 @@ const staticStyles = StyleSheet.create({
     backgroundColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: 44,
+    minHeight: 40,
     paddingHorizontal: 4,
   },
   ghostPressed: {
@@ -483,7 +491,7 @@ const staticStyles = StyleSheet.create({
   // Small pill
   smallPill: {
     height: 36,
-    borderRadius: radius.radiusFull,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 16,
@@ -491,15 +499,16 @@ const staticStyles = StyleSheet.create({
   },
   smallPillLabel: {
     ...typeScale.labelMD,
+    fontWeight: '700',
     color: '#FFFFFF',
   },
 
   // Destructive
   destructive: {
-    height: 56,
-    borderRadius: radius.radiusFull,
+    height: 46,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 24,
+    paddingHorizontal: 20,
   },
 });

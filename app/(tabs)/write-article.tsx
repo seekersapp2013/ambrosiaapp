@@ -18,6 +18,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
 import { AppBackground } from "@/components/AppBackground";
+import { TopNav } from "@/components/TopNav";
 import { AppLoader } from "@/components/AppLoader";
 import { MobileCard } from "@/components/MobileCard";
 import { Colors } from "@/constants/Colors";
@@ -453,11 +454,12 @@ function WriteArticleContent() {
     <AppBackground style={styles.flex1}>
       <KeyboardAvoidingView style={styles.flex1} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <MobileCard style={styles.card} containerStyle={styles.cardContainer}>
+          <TopNav showBackButton={false} feedLabel="WRITE ARTICLE" />
 
           {/* ── Screen header ───────────────────────────────────── */}
-          <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
+          <View style={styles.header}>
             <TouchableOpacity onPress={handleBack} style={styles.headerBtn} activeOpacity={0.75} accessibilityRole="button" accessibilityLabel={step === 1 ? "Cancel" : "Back"}>
-              <Ionicons name="chevron-back" size={24} color={Colors.iconPrimary} />
+              <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
             </TouchableOpacity>
             <Text style={styles.headerTitle} allowFontScaling={false}>Write Article</Text>
             <View style={styles.headerBtn} />

@@ -1,7 +1,7 @@
 /**
  * ParticipantGrid
- * Modal overlay showing all participants in a 2-column grid.
- * Tapping a tile focuses that participant in the main view.
+ * Modal overlay showing all participants in a 2-column live video grid.
+ * Tapping a tile focuses that participant or switches between Grid and Spotlight view.
  */
 
 import React from "react";
@@ -15,10 +15,6 @@ import {
   SafeAreaView,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { Colors } from "@/tokens/colors";
-import { typeScale } from "@/tokens/typography";
-import { spacing } from "@/tokens/spacing";
-import { radius } from "@/tokens/radius";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 export interface ParticipantInfo {
@@ -28,16 +24,19 @@ export interface ParticipantInfo {
   isMicrophoneEnabled: boolean;
   isSpeaking: boolean;
   isLocal: boolean;
+  isBroadcaster?: boolean;
 }
 
 interface ParticipantGridProps {
   visible: boolean;
   participants: ParticipantInfo[];
+  layoutMode?: "grid" | "spotlight";
+  onSelectLayoutMode?: (mode: "grid" | "spotlight") => void;
   onFocus: (identity: string) => void;
   onClose: () => void;
 }
 
-// ─── Participant tile ─────────────────────────────────────────────────────────
+// ─── Participant tile (avoids mounting a duplicate SurfaceViewRenderer inside a Modal) ─
 function ParticipantTile({
   participant,
   onPress,
@@ -51,31 +50,67 @@ function ParticipantTile({
 
   return (
     <TouchableOpacity
-      style={[styles.tile, participant.isSpeaking && styles.tileSpeaking]}
+      style={[
+        styles.tile,
+        participant.isSpeaking && styles.tileSpeaking,
+        participant.isBroadcaster && styles.tileBroadcaster,
+      ]}
       onPress={onPress}
-      activeOpacity={0.82}
+      activeOpacity={0.85}
       accessibilityRole="button"
       accessibilityLabel={`Focus on ${participant.name ?? participant.identity}`}
     >
-      {/* Avatar / video placeholder */}
       <View style={styles.tileVideoPlaceholder}>
-        <Text style={styles.tileInitial} allowFontScaling={false}>
-          {initial}
+        <View
+          style={[
+            styles.avatarCircle,
+            participant.isCameraEnabled && {
+              borderColor: "#2CE51A",
+              backgroundColor: "rgba(44, 229, 26, 0.14)",
+            },
+          ]}
+        >
+          <Text style={styles.tileInitial} allowFontScaling={false}>
+            {initial}
+          </Text>
+        </View>
+        <Text
+          style={[
+            styles.camOffLabel,
+            participant.isCameraEnabled && { color: "#2CE51A" },
+          ]}
+          allowFontScaling={false}
+        >
+          {participant.isCameraEnabled ? "Camera Live • Tap to Spotlight" : "Camera Off"}
         </Text>
       </View>
 
-      {/* Speaking ring indicator */}
-      {participant.isSpeaking && <View style={styles.speakingRing} pointerEvents="none" />}
+      {/* Broadcaster badge */}
+      {participant.isBroadcaster && (
+        <View style={styles.broadcasterBadge}>
+          <Ionicons name="radio" size={10} color="#001233" />
+          <Text style={styles.broadcasterBadgeText} allowFontScaling={false}>
+            HOST
+          </Text>
+        </View>
+      )}
 
       {/* Status icons overlay */}
       <View style={styles.tileStatusRow}>
-        {!participant.isMicrophoneEnabled && (
-          <View style={styles.tileStatusIcon}>
-            <Ionicons name="mic-off" size={11} color="#FFFFFF" />
-          </View>
-        )}
+        <View
+          style={[
+            styles.tileStatusIcon,
+            !participant.isMicrophoneEnabled && styles.tileStatusIconMuted,
+          ]}
+        >
+          <Ionicons
+            name={participant.isMicrophoneEnabled ? "mic" : "mic-off"}
+            size={11}
+            color="#FFFFFF"
+          />
+        </View>
         {!participant.isCameraEnabled && (
-          <View style={styles.tileStatusIcon}>
+          <View style={[styles.tileStatusIcon, styles.tileStatusIconMuted]}>
             <Ionicons name="videocam-off" size={11} color="#FFFFFF" />
           </View>
         )}
@@ -96,6 +131,8 @@ function ParticipantTile({
 export function ParticipantGrid({
   visible,
   participants,
+  layoutMode = "grid",
+  onSelectLayoutMode,
   onFocus,
   onClose,
 }: ParticipantGridProps) {
@@ -110,25 +147,88 @@ export function ParticipantGrid({
         <SafeAreaView style={styles.container}>
           {/* Header */}
           <View style={styles.header}>
-            <Text style={styles.headerTitle} allowFontScaling={false}>
-              Participants ({participants.length})
-            </Text>
+            <View>
+              <Text style={styles.headerTitle} allowFontScaling={false}>
+                Live Participants ({participants.length})
+              </Text>
+              <Text style={styles.headerSubtitle} allowFontScaling={false}>
+                Tap any participant to spotlight their video
+              </Text>
+            </View>
             <TouchableOpacity
               onPress={onClose}
+              style={styles.closeBtn}
               hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               accessibilityRole="button"
               accessibilityLabel="Close participant grid"
             >
-              <Ionicons name="close" size={24} color={Colors.iconPrimary} />
+              <Ionicons name="close" size={22} color="#FFFFFF" />
             </TouchableOpacity>
           </View>
+
+          {/* Layout mode switcher */}
+          {onSelectLayoutMode && participants.length > 1 && (
+            <View style={styles.modeSwitchRow}>
+              <TouchableOpacity
+                style={[
+                  styles.modePill,
+                  layoutMode === "grid" && styles.modePillActive,
+                ]}
+                onPress={() => {
+                  onSelectLayoutMode("grid");
+                  onClose();
+                }}
+              >
+                <Ionicons
+                  name="grid"
+                  size={15}
+                  color={layoutMode === "grid" ? "#001233" : "#FFFFFF"}
+                />
+                <Text
+                  style={[
+                    styles.modePillText,
+                    layoutMode === "grid" && styles.modePillTextActive,
+                  ]}
+                  allowFontScaling={false}
+                >
+                  Show All Side-by-Side
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.modePill,
+                  layoutMode === "spotlight" && styles.modePillActive,
+                ]}
+                onPress={() => {
+                  onSelectLayoutMode("spotlight");
+                  onClose();
+                }}
+              >
+                <Ionicons
+                  name="expand"
+                  size={15}
+                  color={layoutMode === "spotlight" ? "#001233" : "#FFFFFF"}
+                />
+                <Text
+                  style={[
+                    styles.modePillText,
+                    layoutMode === "spotlight" && styles.modePillTextActive,
+                  ]}
+                  allowFontScaling={false}
+                >
+                  Spotlight Speaker
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
 
           {/* Grid */}
           {participants.length === 0 ? (
             <View style={styles.emptyWrap}>
-              <Ionicons name="people-outline" size={40} color={Colors.iconDisabled} />
+              <Ionicons name="people-outline" size={40} color="#559EFD" />
               <Text style={styles.emptyText} allowFontScaling={false}>
-                No other participants yet
+                No participants connected yet
               </Text>
             </View>
           ) : (
@@ -159,10 +259,13 @@ export function ParticipantGrid({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.88)",
+    backgroundColor: "rgba(0, 18, 51, 0.96)",
   },
   container: {
     flex: 1,
+    maxWidth: 520,
+    width: "100%",
+    alignSelf: "center",
   },
 
   // Header
@@ -170,15 +273,66 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: spacing.space4,
-    paddingVertical: spacing.space4,
+    paddingHorizontal: 18,
+    paddingVertical: 16,
     borderBottomWidth: 1,
-    borderBottomColor: "rgba(255,255,255,0.08)",
+    borderBottomColor: "rgba(85, 158, 253, 0.35)",
   },
   headerTitle: {
-    ...typeScale.headingMD,
-    color: Colors.textPrimary,
+    fontFamily: "Roboto_700Bold",
+    fontSize: 18,
+    color: "#FFFFFF",
     fontWeight: "700",
+  },
+  headerSubtitle: {
+    fontFamily: "Roboto_400Regular",
+    fontSize: 12,
+    color: "#93C5FD",
+    marginTop: 2,
+  },
+  closeBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: "#10357E",
+    borderWidth: 1,
+    borderColor: "rgba(85, 158, 253, 0.45)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  // Mode switcher
+  modeSwitchRow: {
+    flexDirection: "row",
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    paddingBottom: 6,
+  },
+  modePill: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    height: 40,
+    borderRadius: 10,
+    backgroundColor: "#10357E",
+    borderWidth: 1,
+    borderColor: "rgba(85, 158, 253, 0.45)",
+  },
+  modePillActive: {
+    backgroundColor: "#2CE51A",
+    borderColor: "#2CE51A",
+  },
+  modePillText: {
+    fontFamily: "Roboto_700Bold",
+    fontSize: 12.5,
+    fontWeight: "700",
+    color: "#FFFFFF",
+  },
+  modePillTextActive: {
+    color: "#001233",
   },
 
   // Empty state
@@ -186,86 +340,120 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    gap: spacing.space3,
+    gap: 12,
   },
   emptyText: {
-    ...typeScale.bodyMD,
-    color: Colors.textDisabled,
+    fontFamily: "Roboto_400Regular",
+    fontSize: 14,
+    color: "#93C5FD",
   },
 
   // Grid
   gridContent: {
-    padding: spacing.space3,
-    gap: spacing.space3,
+    padding: 14,
+    gap: 12,
   },
   gridRow: {
-    gap: spacing.space3,
+    gap: 12,
   },
 
   // Tile
   tile: {
     flex: 1,
     aspectRatio: 0.85,
-    backgroundColor: Colors.bgElevated,
-    borderRadius: radius.radiusMD,
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.08)",
+    backgroundColor: "#0B2253",
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: "rgba(85, 158, 253, 0.45)",
     overflow: "hidden",
     position: "relative",
   },
   tileSpeaking: {
-    borderColor: Colors.statusSuccess,
-    borderWidth: 2,
+    borderColor: "#2CE51A",
+    borderWidth: 2.5,
+  },
+  tileBroadcaster: {
+    borderColor: "#559EFD",
   },
   tileVideoPlaceholder: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: Colors.bgElevated,
+    backgroundColor: "#0B2253",
+    gap: 8,
+  },
+  avatarCircle: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: "#10357E",
+    borderWidth: 2,
+    borderColor: "#559EFD",
+    alignItems: "center",
+    justifyContent: "center",
   },
   tileInitial: {
-    fontSize: 36,
+    fontSize: 28,
     fontWeight: "700",
-    color: Colors.actionPrimary,
+    color: "#FFFFFF",
   },
-  speakingRing: {
+  camOffLabel: {
+    fontSize: 11,
+    color: "#93C5FD",
+    fontWeight: "500",
+  },
+  broadcasterBadge: {
     position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    borderRadius: radius.radiusMD,
-    borderWidth: 3,
-    borderColor: Colors.statusSuccess,
+    top: 8,
+    left: 8,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: "#2CE51A",
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 99,
+  },
+  broadcasterBadgeText: {
+    fontSize: 9,
+    fontWeight: "800",
+    color: "#001233",
+    letterSpacing: 0.5,
   },
   tileStatusRow: {
     position: "absolute",
-    top: spacing.space2,
-    right: spacing.space2,
+    top: 8,
+    right: 8,
     flexDirection: "row",
-    gap: 3,
+    gap: 4,
   },
   tileStatusIcon: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    backgroundColor: "rgba(0,0,0,0.65)",
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: "rgba(11, 34, 83, 0.85)",
+    borderWidth: 1,
+    borderColor: "rgba(85, 158, 253, 0.45)",
     alignItems: "center",
     justifyContent: "center",
+  },
+  tileStatusIconMuted: {
+    backgroundColor: "rgba(239, 68, 68, 0.85)",
+    borderColor: "#EF4444",
   },
   tileNameBar: {
     position: "absolute",
     bottom: 0,
     left: 0,
     right: 0,
-    backgroundColor: "rgba(0,0,0,0.65)",
-    paddingHorizontal: spacing.space2,
-    paddingVertical: 5,
+    backgroundColor: "rgba(0, 18, 51, 0.82)",
+    paddingHorizontal: 10,
+    paddingVertical: 7,
   },
   tileName: {
-    ...typeScale.caption,
-    fontSize: 11,
+    fontFamily: "Roboto_700Bold",
+    fontSize: 12,
     color: "#FFFFFF",
-    fontWeight: "600",
+    fontWeight: "700",
   },
 });

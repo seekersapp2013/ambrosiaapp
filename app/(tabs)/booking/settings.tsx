@@ -61,7 +61,7 @@ export default function ProviderSettingsScreen() {
   if (subscription !== undefined && !isProvider) {
     return (
       <AppBackground>
-        <ScreenHeader title="Provider Settings" onBack={() => router.replace("/(tabs)/booking" as any)} />
+        <ScreenHeader title="Provider Settings" backFallback="/(tabs)/booking" />
         <MobileCard>
           <View style={styles.gateWrap}>
             <View style={styles.gateIconWrap}>
@@ -88,7 +88,7 @@ export default function ProviderSettingsScreen() {
 
   return (
     <AppBackground>
-      <ScreenHeader title="Provider Settings" onBack={() => router.replace("/(tabs)/booking" as any)} />
+      <ScreenHeader title="Provider Settings" backFallback="/(tabs)/booking" />
 
       {/* ── Saved banner ─────────────────────────────────────────── */}
       {savedBanner && (

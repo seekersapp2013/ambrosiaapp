@@ -32,6 +32,7 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import {
   LiveKitRoom as Room,
+  AudioSession,
   useConnectionState,
   useLocalParticipant,
   useRemoteParticipants,
@@ -297,6 +298,23 @@ function AudioRoomContent({
   const { localParticipant } = useLocalParticipant();
   const remoteParticipants   = useRemoteParticipants();
   const connectionState      = useConnectionState();
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        if (active && AudioSession?.startAudioSession) {
+          await AudioSession.startAudioSession();
+        }
+      } catch {}
+    })();
+    return () => {
+      active = false;
+      try {
+        AudioSession?.stopAudioSession?.();
+      } catch {}
+    };
+  }, []);
 
   useEffect(() => {
     if (connectionState === ConnectionState.Connected) setConnecting(false);
@@ -670,14 +688,14 @@ export function AudioRoomView({
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: "#0D0820",
+    backgroundColor: "#001233",
     position: "relative",
   },
 
-  // Background gradient layers (simulate purple → dark gradient)
+  // Background gradient layers (Navy Health theme)
   bgLayer1: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: "#1A0A35",
+    backgroundColor: "#001233",
     opacity: 1,
   },
   bgLayer2: {
@@ -686,8 +704,8 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     height: "60%",
-    backgroundColor: "#2D1060",
-    opacity: 0.45,
+    backgroundColor: "#0B2253",
+    opacity: 0.65,
   },
   bgLayer3: {
     position: "absolute",
@@ -695,8 +713,8 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     height: "40%",
-    backgroundColor: "#080515",
-    opacity: 0.7,
+    backgroundColor: "#000C24",
+    opacity: 0.75,
   },
 
   // Connecting
@@ -706,11 +724,11 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: spacing.space3,
     zIndex: 50,
-    backgroundColor: "rgba(10,5,25,0.80)",
+    backgroundColor: "rgba(0, 18, 51, 0.88)",
   },
   connectingText: {
     ...typeScale.headingSM,
-    color: "rgba(255,255,255,0.7)",
+    color: "#FFFFFF",
   },
 
   safeArea: {
@@ -725,8 +743,9 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     paddingHorizontal: spacing.space4,
     paddingVertical: spacing.space3,
+    backgroundColor: "#081B44",
     borderBottomWidth: 1,
-    borderBottomColor: "rgba(255,255,255,0.06)",
+    borderBottomColor: "rgba(85, 158, 253, 0.35)",
   },
   topLeft: {
     flexDirection: "row",
@@ -752,23 +771,23 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
-    backgroundColor: "rgba(139,92,246,0.25)",
+    backgroundColor: "#10357E",
     borderRadius: radius.radiusFull,
     paddingHorizontal: 9,
     paddingVertical: 4,
     borderWidth: 1,
-    borderColor: "rgba(139,92,246,0.50)",
+    borderColor: "rgba(44, 229, 26, 0.55)",
   },
   liveDot: {
     width: 7,
     height: 7,
     borderRadius: 4,
-    backgroundColor: Colors.palette.purple,
+    backgroundColor: "#2CE51A",
   },
   liveBadgeText: {
     fontSize: 10,
     fontWeight: "800",
-    color: Colors.palette.purple,
+    color: "#00E600",
     letterSpacing: 0.8,
   },
   participantCount: {
@@ -853,20 +872,20 @@ const styles = StyleSheet.create({
     width: 64,
     height: 64,
     borderRadius: 32,
-    backgroundColor: "rgba(139,92,246,0.25)",
+    backgroundColor: "#10357E",
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 2,
-    borderColor: "rgba(139,92,246,0.30)",
+    borderColor: "rgba(85, 158, 253, 0.55)",
   },
   speakerAvatarActive: {
-    borderColor: Colors.palette.purple,
-    backgroundColor: "rgba(139,92,246,0.35)",
+    borderColor: "#2CE51A",
+    backgroundColor: "#14429E",
   },
   speakerInitial: {
     fontSize: 22,
     fontWeight: "700",
-    color: Colors.palette.purple,
+    color: "#FFFFFF",
   },
   speakingRing: {
     position: "absolute",
@@ -877,7 +896,7 @@ const styles = StyleSheet.create({
     height: 72,
     borderRadius: 36,
     borderWidth: 3,
-    borderColor: Colors.palette.purple,
+    borderColor: "#2CE51A",
   },
   speakerMicBadge: {
     position: "absolute",
