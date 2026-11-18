@@ -27,6 +27,7 @@ import { Id } from "@/convex/_generated/dataModel";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppBackground } from "@/components/AppBackground";
+import { TopNav } from "@/components/TopNav";
 import { AppLoader } from "@/components/AppLoader";
 import { MobileCard } from "@/components/MobileCard";
 import { Colors } from "@/tokens/colors";
@@ -113,8 +114,9 @@ function CommentsContent() {
 
   return (
     <AppBackground style={styles.root}>
+      <TopNav showBackButton={false} feedLabel="PULSE" />
       {/* ── Header — full width, outside card ──────────────────────────── */}
-      <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
+      <View style={styles.header}>
         <TouchableOpacity
           onPress={() => history.goBack(router)}
           style={styles.backBtn}
@@ -122,7 +124,7 @@ function CommentsContent() {
           accessibilityRole="button"
           accessibilityLabel="Go back"
         >
-          <Ionicons name="chevron-back" size={24} color={Colors.iconPrimary} />
+          <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
         </TouchableOpacity>
         <Text style={styles.headerTitle} allowFontScaling={false}>
           Comments

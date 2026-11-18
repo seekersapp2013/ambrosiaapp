@@ -131,7 +131,7 @@ export const createBooking = mutation({
       .withIndex("userId", (q) => q.eq("userId", userId))
       .first();
     
-    const currency = wallet?.primaryCurrency || "USD";
+    const currency = provider.sessionCurrency || wallet?.primaryCurrency || "USD";
 
     const now = Date.now();
 
@@ -793,8 +793,8 @@ export const updateBookingStatus = mutation({
       }
     }
 
-    // Send notification if booking was approved or rejected
-    if (args.status === "CONFIRMED" && booking.status === "PENDING") {
+    // Send notification if booking was approved or declined/rejected
+    if (args.status === "CONFIRMED" && oldStatus === "PENDING") {
       try {
         await ctx.scheduler.runAfter(0, internal.bookingNotifications.sendBookingApprovalNotification, {
           bookingId: args.bookingId,
@@ -804,7 +804,52 @@ export const updateBookingStatus = mutation({
       } catch (error) {
         console.error("Failed to send booking approval notification:", error);
       }
-    } else if (args.status === "CANCELLED" && booking.status === "PENDING") {
+    } else if (
+      (args.status === "DECLINED" || args.status === "REJECTED" || args.status === "CANCELLED") &&
+      oldStatus === "PENDING"
+    ) {
+      if (booking.paymentTxHash && booking.paymentTxHash.startsWith("bkp_")) {
+        try {
+          const now = Date.now();
+          const refundTxId = `bkr_${now}_${Math.random().toString(36).substr(2, 9)}`;
+          const providerWallet = await ctx.db
+            .query("wallets")
+            .withIndex("userId", (q) => q.eq("userId", booking.providerId))
+            .first();
+          if (providerWallet) {
+            const pBal = providerWallet.balances[booking.currency as keyof typeof providerWallet.balances] ?? 0;
+            if (pBal >= booking.totalAmount) {
+              const newP = { ...providerWallet.balances };
+              (newP as any)[booking.currency] = pBal - booking.totalAmount;
+              await ctx.db.patch(providerWallet._id, { balances: newP, updatedAt: now });
+            }
+          }
+          const clientWallet = await ctx.db
+            .query("wallets")
+            .withIndex("userId", (q) => q.eq("userId", booking.clientId))
+            .first();
+          if (clientWallet) {
+            const cBal = clientWallet.balances[booking.currency as keyof typeof clientWallet.balances] ?? 0;
+            const newC = { ...clientWallet.balances };
+            (newC as any)[booking.currency] = cBal + booking.totalAmount;
+            await ctx.db.patch(clientWallet._id, { balances: newC, updatedAt: now });
+          }
+          await ctx.db.insert("transactions", {
+            id: refundTxId,
+            fromUserId: booking.providerId,
+            toUserId: booking.clientId,
+            amount: booking.totalAmount,
+            currency: booking.currency,
+            type: "refund",
+            status: "completed",
+            description: `Automatic refund — booking declined (${booking.sessionDate} ${booking.sessionTime})`,
+            createdAt: now,
+            completedAt: now,
+          });
+        } catch (refundErr) {
+          console.error("Failed to auto-refund declined booking:", refundErr);
+        }
+      }
       try {
         await ctx.scheduler.runAfter(0, internal.bookingNotifications.sendBookingApprovalNotification, {
           bookingId: args.bookingId,

@@ -91,7 +91,7 @@ export default function ProviderSignupScreen() {
   if (showSuccess) {
     return (
       <View style={styles.container}>
-        <ScreenHeader title="Provider Profile" onBack={() => router.back()} />
+        <ScreenHeader title="Provider Profile" backFallback="/(tabs)/booking" />
         <View style={styles.successContent}>
           <View style={styles.successBadge}>
             <Ionicons
@@ -211,13 +211,13 @@ export default function ProviderSignupScreen() {
     <View style={styles.container}>
       <ScreenHeader
         title={isPending ? 'Provider Application' : isEditing ? 'Edit Provider Profile' : 'Become a Provider'}
-        onBack={() => router.back()}
+        backFallback="/(tabs)/booking"
       />
       <DynamicKYCForm
         config={config}
         initialValues={initialValues}
         onSubmit={handleFormSubmit}
-        onCancel={() => router.back()}
+        onCancel={() => router.replace('/(tabs)/booking' as any)}
         headerPreview={headerPreview}
         submitButtonLabel={isPending ? 'Update Application Details' : isEditing ? 'Save Changes' : 'Complete Profile'}
       />

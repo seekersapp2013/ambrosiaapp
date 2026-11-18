@@ -23,6 +23,8 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { VideoView } from "@livekit/react-native";
+import { AppBackground } from "@/components/AppBackground";
+import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import { Colors } from "@/tokens/colors";
 import { typeScale } from "@/tokens/typography";
 import { spacing } from "@/tokens/spacing";
@@ -206,19 +208,27 @@ export function MediaTestView({ audioOnly = false, onJoin, onBack }: MediaTestVi
   // ── Loading state ─────────────────────────────────────────────────────────
   if (isLoading) {
     return (
-      <View style={styles.root}>
+      <AppBackground style={styles.root}>
+        <ScreenHeader
+          title={audioOnly ? "Test Microphone" : "Test Audio & Video"}
+          onBack={handleBack}
+        />
         <View style={styles.loadingWrap}>
-          <ActivityIndicator size="large" color={Colors.actionPrimary} />
+          <ActivityIndicator size="large" color="#559EFD" />
           <Text style={styles.loadingText} allowFontScaling={false}>
             Accessing your {audioOnly ? "microphone" : "camera and microphone"}…
           </Text>
         </View>
-      </View>
+      </AppBackground>
     );
   }
 
   return (
-    <View style={styles.root}>
+    <AppBackground style={styles.root}>
+      <ScreenHeader
+        title={audioOnly ? "Test Microphone" : "Test Audio & Video"}
+        onBack={handleBack}
+      />
       {/* ── Camera preview area ──────────────────────────────────────── */}
       {!audioOnly && (
         <View style={styles.previewArea}>
@@ -353,7 +363,7 @@ export function MediaTestView({ audioOnly = false, onJoin, onBack }: MediaTestVi
           style={styles.backBtn}
         />
       </View>
-    </View>
+    </AppBackground>
   );
 }
 
@@ -400,7 +410,7 @@ function WebVideoPreview({ track, mirror }: { track: any; mirror: boolean }) {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: "#0A0A0A",
+    backgroundColor: "transparent",
   },
 
   // Loading
@@ -412,19 +422,22 @@ const styles = StyleSheet.create({
   },
   loadingText: {
     ...typeScale.bodyMD,
-    color: Colors.textMuted,
+    color: "#93C5FD",
     textAlign: "center",
   },
 
   // Camera preview
   previewArea: {
     flex: 1,
-    minHeight: 280,
-    maxHeight: 360,
-    borderRadius: radius.radiusMD,
+    minHeight: 240,
+    maxHeight: 340,
+    borderRadius: 14,
     overflow: "hidden",
-    margin: spacing.space4,
-    backgroundColor: "#1A1A1A",
+    marginHorizontal: spacing.space4,
+    marginBottom: spacing.space3,
+    backgroundColor: "#0B2253",
+    borderWidth: 1.5,
+    borderColor: "rgba(85, 158, 253, 0.45)",
   },
   videoContainer: {
     flex: 1,
@@ -477,10 +490,10 @@ const styles = StyleSheet.create({
 
   // Status panel
   statusPanel: {
-    backgroundColor: "rgba(255,255,255,0.04)",
-    borderRadius: radius.radiusMD,
+    backgroundColor: "rgba(11, 34, 83, 0.88)",
+    borderRadius: 14,
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.08)",
+    borderColor: "rgba(85, 158, 253, 0.45)",
     padding: spacing.space4,
     marginHorizontal: spacing.space4,
     gap: spacing.space2,

@@ -16,6 +16,7 @@ import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { AppBackground } from "@/components/AppBackground";
 import { TopNav } from "@/components/TopNav";
+import { useNavigationHistory } from "@/context/NavigationHistoryContext";
 import { useTabBarHeight } from "@/utils/useDeviceClass";
 import {
   BookingCategoryMultiSelect,
@@ -127,6 +128,7 @@ const BOTTOM_CARD_IMAGE = require("@/assets/images/bottomCard.png");
 
 export default function BookingCategoriesScreen() {
   const router = useRouter();
+  const history = useNavigationHistory();
   const tabBarHeight = useTabBarHeight();
   const { specialty, slug, imageKey } = useLocalSearchParams<{
     specialty?: string;
@@ -237,7 +239,7 @@ export default function BookingCategoriesScreen() {
           {/* Back arrow + Specialty Name & Thumbnail */}
           <View style={styles.specialtyHeaderRow}>
             <TouchableOpacity
-              onPress={() => router.replace("/(tabs)/booking" as any)}
+              onPress={() => history.goBack(router, "/(tabs)/booking")}
               style={styles.backBtn}
               hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               accessibilityRole="button"

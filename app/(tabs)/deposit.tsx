@@ -1,34 +1,36 @@
-import React, { useState, useEffect } from "react";
+﻿import React, { useState, useEffect } from "react";
 import {
   View, Text, TouchableOpacity, StyleSheet,
-  ScrollView, ActivityIndicator,
+  ScrollView, ActivityIndicator, TextInput,
   Alert, KeyboardAvoidingView, Platform, Linking,
 } from "react-native";
 import { useRouter } from "expo-router";
 import { useAction, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Ionicons } from "@expo/vector-icons";
-import { Colors } from "@/tokens/colors";
-import { useColors } from "@/hooks/useColors";
-import { typeScale } from "@/tokens/typography";
+import { LinearGradient } from "expo-linear-gradient";
 import { spacing } from "@/tokens/spacing";
 import { AppBackground } from "@/components/AppBackground";
-import { ScreenHeader } from "@/components/ui/ScreenHeader";
-import { PrimaryButton } from "@/components/ui/Button";
-import { AppInput, TextareaInput } from "@/components/ui/Input";
-import { BaseCard } from "@/components/ui/Card";
-import { MobileCard } from "@/components/MobileCard";
+import { TopNav } from "@/components/TopNav";
+import { useNavigationHistory } from "@/context/NavigationHistoryContext";
 import {
   CURRENCIES, Currency, CURRENCY_SYMBOLS, CURRENCY_LABELS,
-} from "@/utils/currency";export default function DepositScreen() {
-  const router = useRouter();
-  const C = useColors();
+} from "@/utils/currency";
 
-  // ── Data ──────────────────────────────────────────────────────────────────
+const GREEN = "#2CE51A";
+const SKY = "#559EFD";
+const NAVY = "#001233";
+const AMBER = "#F5A524";
+
+export default function DepositScreen() {
+  const router = useRouter();
+  const history = useNavigationHistory();
+
+  // â”€â”€ Data â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const profile = useQuery(api.profiles.getMyProfile);
   const initializePayment = useAction(api.ercasPayActions.initializeDepositPayment);
 
-  // ── Form state ────────────────────────────────────────────────────────────
+  // â”€â”€ Form state â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const [manualName, setManualName] = useState("");
   const [manualEmail, setManualEmail] = useState("");
   const [manualPhone, setManualPhone] = useState("");
@@ -52,14 +54,14 @@ import {
   const customerEmail = profileEmail || manualEmail.trim();
   const phoneNumber   = profilePhone || manualPhone.trim();
 
-  // ── Validation ────────────────────────────────────────────────────────────
+  // â”€â”€ Validation â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const parsedAmount = parseFloat(amount);
   const hasAmount  = !!parsedAmount && parsedAmount > 0;
   const hasPhone   = phoneNumber.length > 0;
   const hasProfile = !!customerName && !!customerEmail;
   const isValid    = hasPhone && hasAmount && hasProfile;
 
-  // ── Submit ────────────────────────────────────────────────────────────────
+  // â”€â”€ Submit â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const handleDeposit = async () => {
     if (!isValid) return;
     if (!hasProfile) {
@@ -90,7 +92,7 @@ import {
         Alert.alert(
           "Payment Initiated",
           `Complete your payment in the browser. Your wallet will be credited automatically once payment is confirmed.\n\nRef: ${result.responseBody.transactionReference}`,
-          [{ text: "Done", onPress: () => router.replace("/(tabs)/wallet") }],
+          [{ text: "Done", onPress: () => history.goBack(router, "/(tabs)/wallet") }],
         );
       } else {
         Alert.alert("Failed", result.responseMessage ?? "Could not initiate payment. Please try again.");
@@ -104,178 +106,211 @@ import {
 
   const profileLoading = profile === undefined;
 
+  const disabledSubmit = !isValid || isSubmitting;
+  const fmtAmt = hasAmount
+    ? parsedAmount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    : "";
+
   return (
     <AppBackground style={{ flex: 1 }}>
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
-        {/* Scrollable form */}
         <ScrollView
           style={styles.scroll}
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
-          <MobileCard>
-            <ScreenHeader
-              title="Deposit Funds"
-              onBack={() => router.replace("/(tabs)/wallet")}
-            />
-          {/* Profile incomplete warning */}
-          {!profileLoading && (!customerName || !customerEmail || !phoneNumber) && (
-            <View style={[styles.warningCard, { backgroundColor: C.statusWarningBg, borderColor: C.palette.amber }]}>
-              <Ionicons name="warning-outline" size={16} color={C.statusWarning} />
-              <Text style={[styles.warningText, { color: C.statusWarning }]}>
-                Please fill in the missing fields below to proceed with your deposit.
-              </Text>
-            </View>
-          )}
+          <TopNav />
 
-          {/* Customer Information */}
-          <BaseCard style={styles.section}>
-            <Text style={[styles.sectionTitle, { color: C.textPrimary }]}>Customer Information</Text>
-
-            {profileLoading ? (
-              <ActivityIndicator size="small" color={C.textMuted} style={{ marginBottom: 12 }} />
-            ) : !profileName ? (
-              <AppInput
-                label="Full Name *"
-                value={manualName}
-                onChangeText={setManualName}
-                placeholder="Your full name"
-                returnKeyType="next"
-              />
-            ) : null}
-
-            {!profileLoading && !profileEmail ? (
-              <AppInput
-                label="Email Address *"
-                value={manualEmail}
-                onChangeText={setManualEmail}
-                placeholder="your@email.com"
-                keyboardType="email-address"
-                autoCapitalize="none"
-                returnKeyType="next"
-              />
-            ) : null}
-
-            {!profileLoading && !profilePhone ? (
-              <AppInput
-                label="Phone Number *"
-                value={manualPhone}
-                onChangeText={setManualPhone}
-                placeholder="08121303854"
-                keyboardType="phone-pad"
-                returnKeyType="done"
-              />
-            ) : null}
-
-            {!profileLoading && profileName && profileEmail && profilePhone && (
-              <View style={styles.profileConfirm}>
-                <Ionicons name="checkmark-circle" size={16} color={C.statusSuccess} />
-                <Text style={[styles.profileConfirmText, { color: C.statusSuccess }]}>Using details from your profile</Text>
-              </View>
-            )}
-          </BaseCard>
-
-          {/* Payment Details */}
-          <BaseCard style={styles.section}>
-            <Text style={[styles.sectionTitle, { color: C.textPrimary }]}>Payment Details</Text>
-
-            <Text style={[styles.fieldLabel, { color: C.textMuted }]}>Currency</Text>
+          <View style={styles.pad}>
             <TouchableOpacity
-              style={[styles.dropdownBtn, { borderColor: C.borderDefault, backgroundColor: C.bgSurface }]}
-              onPress={() => setCurrencyDropdownOpen((v) => !v)}
-              activeOpacity={0.85}
+              style={styles.backRow}
+              onPress={() => history.goBack(router, "/(tabs)/wallet")}
+              activeOpacity={0.8}
             >
-              <Text style={[styles.dropdownBtnText, { color: C.textSecondary }]}>
-                {CURRENCY_SYMBOLS[selectedCurrency]}{"  "}{selectedCurrency} — {CURRENCY_LABELS[selectedCurrency]}
-              </Text>
-              <Ionicons
-                name={currencyDropdownOpen ? "chevron-up" : "chevron-down"}
-                size={16}
-                color={C.textMuted}
-              />
+              <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
+              <Text style={styles.backText}>Deposit Funds</Text>
             </TouchableOpacity>
 
-            {currencyDropdownOpen && (
-              <View style={[styles.dropdownList, { backgroundColor: C.bgElevated, borderColor: C.borderDefault }]}>
-                {CURRENCIES.map((c) => (
-                  <TouchableOpacity
-                    key={c}
-                    style={[styles.dropdownItem, { borderBottomColor: C.borderSubtle }, selectedCurrency === c && [styles.dropdownItemActive, { backgroundColor: C.bgPrimarySubtle }]]}
-                    onPress={() => { setSelectedCurrency(c); setCurrencyDropdownOpen(false); }}
-                    activeOpacity={0.8}
-                  >
-                    <Text style={[styles.dropdownItemSymbol, { color: C.textPrimary }]}>{CURRENCY_SYMBOLS[c]}</Text>
-                    <View style={styles.dropdownItemInfo}>
-                      <Text style={[styles.dropdownItemCode, { color: C.textPrimary }]}>{c}</Text>
-                      <Text style={[styles.dropdownItemName, { color: C.textMuted }]}>{CURRENCY_LABELS[c]}</Text>
-                    </View>
-                    {selectedCurrency === c && (
-                      <Ionicons name="checkmark" size={16} color={C.actionPrimary} />
-                    )}
-                  </TouchableOpacity>
-                ))}
+            {/* Profile incomplete warning */}
+            {!profileLoading && (!customerName || !customerEmail || !phoneNumber) && (
+              <View style={styles.warningCard}>
+                <Ionicons name="warning-outline" size={16} color={AMBER} />
+                <Text style={styles.warningText}>
+                  Please fill in the missing fields below to proceed with your deposit.
+                </Text>
               </View>
             )}
 
-            <AppInput
-              label={`Amount (${CURRENCY_SYMBOLS[selectedCurrency]}) *`}
-              value={amount}
-              onChangeText={setAmount}
-              placeholder="100.00"
-              keyboardType="decimal-pad"
-              returnKeyType="done"
-              containerStyle={styles.amountInput}
-            />
-          </BaseCard>
+            {/* Customer Information */}
+            <LinearGradient colors={["#1B4FA8", "#0B2A63"]} style={styles.section}>
+              <Text style={styles.sectionTitle}>Customer Information</Text>
 
-          {/* Additional Settings */}
-          <BaseCard style={styles.section}>
-            <Text style={[styles.sectionTitle, { color: C.textPrimary }]}>Additional Settings</Text>
-            <TextareaInput
-              label="Description (Optional)"
-              value={description}
-              onChangeText={setDescription}
-              placeholder="Payment description (optional)"
-            />
-          </BaseCard>
+              {profileLoading ? (
+                <ActivityIndicator size="small" color="#FFFFFF" style={{ marginBottom: 12 }} />
+              ) : !profileName ? (
+                <View style={styles.field}>
+                  <Text style={styles.fieldLabel}>Full Name *</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={manualName}
+                    onChangeText={setManualName}
+                    placeholder="Your full name"
+                    placeholderTextColor="#64748B"
+                    returnKeyType="next"
+                  />
+                </View>
+              ) : null}
 
-          {/* Summary */}
-          {hasAmount && (
-            <View style={[styles.summaryCard, { backgroundColor: C.statusInfoBg, borderColor: C.palette.blue }]}>
-              <Ionicons name="information-circle-outline" size={16} color={C.statusInfo} />
-              <Text style={[styles.summaryText, { color: C.textMuted }]}>
-                You are depositing{" "}
-                <Text style={[styles.summaryHighlight, { color: C.textPrimary }]}>
-                  {CURRENCY_SYMBOLS[selectedCurrency]}
-                  {parsedAmount.toLocaleString("en-US", {
-                    minimumFractionDigits: 2, maximumFractionDigits: 2,
-                  })}{" "}{selectedCurrency}
+              {!profileLoading && !profileEmail ? (
+                <View style={styles.field}>
+                  <Text style={styles.fieldLabel}>Email Address *</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={manualEmail}
+                    onChangeText={setManualEmail}
+                    placeholder="your@email.com"
+                    placeholderTextColor="#64748B"
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                    returnKeyType="next"
+                  />
+                </View>
+              ) : null}
+
+              {!profileLoading && !profilePhone ? (
+                <View style={styles.field}>
+                  <Text style={styles.fieldLabel}>Phone Number *</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={manualPhone}
+                    onChangeText={setManualPhone}
+                    placeholder="08121303854"
+                    placeholderTextColor="#64748B"
+                    keyboardType="phone-pad"
+                    returnKeyType="done"
+                  />
+                </View>
+              ) : null}
+
+              {!profileLoading && profileName && profileEmail && profilePhone && (
+                <View style={styles.profileConfirm}>
+                  <Ionicons name="checkmark-circle" size={16} color={GREEN} />
+                  <Text style={styles.profileConfirmText}>Using details from your profile</Text>
+                </View>
+              )}
+            </LinearGradient>
+
+            {/* Payment Details */}
+            <LinearGradient colors={["#1B4FA8", "#0B2A63"]} style={[styles.section, { zIndex: 10 }]}>
+              <Text style={styles.sectionTitle}>Payment Details</Text>
+
+              <Text style={styles.fieldLabel}>Currency</Text>
+              <TouchableOpacity
+                style={styles.dropdownBtn}
+                onPress={() => setCurrencyDropdownOpen((v) => !v)}
+                activeOpacity={0.85}
+              >
+                <Text style={styles.dropdownBtnText} numberOfLines={1}>
+                  {CURRENCY_SYMBOLS[selectedCurrency]}{"  "}{selectedCurrency} — {CURRENCY_LABELS[selectedCurrency]}
                 </Text>
-                . You'll be redirected to complete payment securely via ErcasPay.
-              </Text>
-            </View>
-          )}
+                <Ionicons
+                  name={currencyDropdownOpen ? "chevron-up" : "chevron-down"}
+                  size={16}
+                  color={NAVY}
+                />
+              </TouchableOpacity>
 
-          {/* Submit button inside scroll — clears tab bar */}
-          <View style={styles.submitWrap}>
-            <PrimaryButton
-              label={
-                hasAmount
-                  ? `Fund Wallet — ${CURRENCY_SYMBOLS[selectedCurrency]}${parsedAmount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-                  : "Fund Wallet"
-              }
+              {currencyDropdownOpen && (
+                <View style={styles.dropdownList}>
+                  {CURRENCIES.map((c) => (
+                    <TouchableOpacity
+                      key={c}
+                      style={[styles.dropdownItem, selectedCurrency === c && styles.dropdownItemActive]}
+                      onPress={() => { setSelectedCurrency(c); setCurrencyDropdownOpen(false); }}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={styles.dropdownItemSymbol}>{CURRENCY_SYMBOLS[c]}</Text>
+                      <View style={styles.dropdownItemInfo}>
+                        <Text style={styles.dropdownItemCode}>{c}</Text>
+                        <Text style={styles.dropdownItemName}>{CURRENCY_LABELS[c]}</Text>
+                      </View>
+                      {selectedCurrency === c && (
+                        <Ionicons name="checkmark" size={16} color={NAVY} />
+                      )}
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              )}
+
+              <View style={[styles.field, { marginTop: 12 }]}>
+                <Text style={styles.fieldLabel}>{`Amount (${CURRENCY_SYMBOLS[selectedCurrency]}) *`}</Text>
+                <TextInput
+                  style={styles.input}
+                  value={amount}
+                  onChangeText={setAmount}
+                  placeholder="100.00"
+                  placeholderTextColor="#64748B"
+                  keyboardType="decimal-pad"
+                  returnKeyType="done"
+                />
+              </View>
+            </LinearGradient>
+
+            {/* Additional Settings */}
+            <LinearGradient colors={["#1B4FA8", "#0B2A63"]} style={styles.section}>
+              <Text style={styles.sectionTitle}>Additional Settings</Text>
+              <View style={styles.field}>
+                <Text style={styles.fieldLabel}>Description (Optional)</Text>
+                <TextInput
+                  style={[styles.input, styles.textarea]}
+                  value={description}
+                  onChangeText={setDescription}
+                  placeholder="Payment description (optional)"
+                  placeholderTextColor="#64748B"
+                  multiline
+                  textAlignVertical="top"
+                />
+              </View>
+            </LinearGradient>
+
+            {/* Summary */}
+            {hasAmount && (
+              <View style={styles.summaryCard}>
+                <Ionicons name="information-circle-outline" size={16} color={SKY} />
+                <Text style={styles.summaryText}>
+                  You are depositing{" "}
+                  <Text style={styles.summaryHighlight}>
+                    {CURRENCY_SYMBOLS[selectedCurrency]}
+                    {fmtAmt}{" "}{selectedCurrency}
+                  </Text>
+                  . You'll be redirected to complete payment securely via ErcasPay.
+                </Text>
+              </View>
+            )}
+
+            {/* Submit */}
+            <TouchableOpacity
+              style={[styles.submitBtn, disabledSubmit && { opacity: 0.5 }]}
               onPress={handleDeposit}
-              disabled={!isValid}
-              loading={isSubmitting}
-              color={C.statusSuccess}
-              icon={<Ionicons name="add-circle-outline" size={20} color="#FFFFFF" />}
-            />
+              disabled={disabledSubmit}
+              activeOpacity={0.85}
+            >
+              {isSubmitting ? (
+                <ActivityIndicator size="small" color={NAVY} />
+              ) : (
+                <>
+                  <Ionicons name="add-circle-outline" size={20} color={NAVY} />
+                  <Text style={styles.submitText}>
+                    {hasAmount ? `Fund Wallet — ${CURRENCY_SYMBOLS[selectedCurrency]}${fmtAmt}` : "Fund Wallet"}
+                  </Text>
+                </>
+              )}
+            </TouchableOpacity>
           </View>
-          </MobileCard>
         </ScrollView>
       </KeyboardAvoidingView>
     </AppBackground>
@@ -284,84 +319,82 @@ import {
 
 const styles = StyleSheet.create({
   scroll: { flex: 1 },
-  scrollContent: { padding: spacing.space4, gap: spacing.space4 },
+  scrollContent: { paddingBottom: spacing.scrollBottomPadding },
+  pad: {
+    width: "100%", maxWidth: 460, alignSelf: "center",
+    paddingHorizontal: 18, gap: 14,
+  },
+  backRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 8 },
+  backText: { color: "#FFFFFF", fontFamily: "Roboto_400Regular", fontSize: 14 },
 
   warningCard: {
-    flexDirection: "row", alignItems: "flex-start", gap: spacing.space2,
-    backgroundColor: Colors.statusWarningBg,
-    borderWidth: 1, borderColor: Colors.palette.amber,
-    borderRadius: 12, padding: 14,
+    flexDirection: "row", alignItems: "flex-start", gap: 8,
+    backgroundColor: "rgba(10,30,80,0.55)",
+    borderWidth: 1, borderColor: AMBER,
+    borderRadius: 14, padding: 14,
   },
-  warningText: { flex: 1, ...typeScale.bodySM, color: Colors.statusWarning, lineHeight: 18 },
+  warningText: {
+    flex: 1, color: AMBER, fontFamily: "Roboto_400Regular", fontSize: 13, lineHeight: 18,
+  },
 
   section: {
-    flexDirection: "column",
-    alignItems: "stretch",
-    marginBottom: 0,
+    borderRadius: 14, borderWidth: 1, borderColor: "rgba(120,190,255,0.7)",
+    padding: 16,
   },
   sectionTitle: {
-    ...typeScale.headingMD,
-    color: Colors.textPrimary, marginBottom: spacing.space3,
+    color: "#FFFFFF", fontFamily: "Roboto_700Bold", fontSize: 16, marginBottom: 12,
   },
+  field: { marginBottom: 12 },
   fieldLabel: {
-    ...typeScale.bodySM,
-    fontWeight: "500",
-    color: Colors.textMuted, marginBottom: 6,
+    color: "#FFFFFF", fontFamily: "Roboto_500Medium", fontSize: 13, marginBottom: 6,
   },
+  input: {
+    backgroundColor: "#FFFFFF", borderRadius: 10, height: 42,
+    paddingHorizontal: 12, color: NAVY,
+    fontFamily: "Roboto_400Regular", fontSize: 14,
+  },
+  textarea: { height: 90, paddingTop: 10 },
 
-  profileConfirm: {
-    flexDirection: "row", alignItems: "center", gap: 6, paddingTop: 4,
-  },
-  profileConfirmText: {
-    ...typeScale.bodySM,
-    color: Colors.statusSuccess, fontWeight: "500",
-  },
+  profileConfirm: { flexDirection: "row", alignItems: "center", gap: 6, paddingTop: 4 },
+  profileConfirmText: { color: GREEN, fontFamily: "Roboto_500Medium", fontSize: 13 },
 
-  // Currency dropdown
   dropdownBtn: {
-    flexDirection: "row", alignItems: "center",
-    justifyContent: "space-between",
-    borderWidth: 1.5, borderColor: Colors.borderDefault,
-    borderRadius: 12, paddingHorizontal: spacing.space4, paddingVertical: 13,
-    backgroundColor: Colors.bgSurface,
-    marginBottom: spacing.space2,
+    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+    backgroundColor: "#FFFFFF", borderRadius: 10, height: 42,
+    paddingHorizontal: 12, marginBottom: 6, gap: 8,
   },
-  dropdownBtnText: { ...typeScale.labelMD, color: Colors.textSecondary },
+  dropdownBtnText: {
+    flex: 1, color: NAVY, fontFamily: "Roboto_400Regular", fontSize: 14,
+  },
   dropdownList: {
-    backgroundColor: Colors.bgElevated,
-    borderWidth: 1, borderColor: Colors.borderDefault,
-    borderRadius: 12, overflow: "hidden",
-    marginBottom: spacing.space2,
-    shadowColor: "#000", shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3, shadowRadius: 8, elevation: 8,
+    backgroundColor: "#FFFFFF", borderRadius: 10, overflow: "hidden", marginBottom: 6,
   },
   dropdownItem: {
-    flexDirection: "row", alignItems: "center", gap: spacing.space3,
-    paddingHorizontal: spacing.space4, paddingVertical: 12,
-    borderBottomWidth: 1, borderBottomColor: Colors.borderSubtle,
+    flexDirection: "row", alignItems: "center", gap: 12,
+    paddingHorizontal: 12, paddingVertical: 10,
+    borderBottomWidth: 1, borderBottomColor: "#E2E8F0",
   },
-  dropdownItemActive: { backgroundColor: Colors.bgPrimarySubtle },
+  dropdownItemActive: { backgroundColor: "#E6F0FF" },
   dropdownItemSymbol: {
-    ...typeScale.headingSM,
-    color: Colors.textPrimary, width: 24, textAlign: "center",
+    color: NAVY, fontFamily: "Roboto_700Bold", fontSize: 15, width: 24, textAlign: "center",
   },
   dropdownItemInfo: { flex: 1 },
-  dropdownItemCode: { ...typeScale.labelMD, color: Colors.textPrimary },
-  dropdownItemName: { ...typeScale.caption, color: Colors.textMuted, marginTop: 1 },
-
-  amountInput: { marginTop: spacing.space3, marginBottom: 0 },
+  dropdownItemCode: { color: NAVY, fontFamily: "Roboto_500Medium", fontSize: 14 },
+  dropdownItemName: { color: "#64748B", fontFamily: "Roboto_400Regular", fontSize: 12, marginTop: 1 },
 
   summaryCard: {
-    flexDirection: "row", alignItems: "flex-start", gap: spacing.space2,
-    backgroundColor: Colors.statusInfoBg,
-    borderWidth: 1, borderColor: Colors.palette.blue,
-    borderRadius: 12, padding: 14,
+    flexDirection: "row", alignItems: "flex-start", gap: 8,
+    borderRadius: 18, borderWidth: 1, borderColor: SKY,
+    backgroundColor: "rgba(10,30,80,0.55)", padding: 14,
   },
-  summaryText: { flex: 1, ...typeScale.bodySM, color: Colors.textMuted, lineHeight: 18 },
-  summaryHighlight: { color: Colors.textPrimary, fontWeight: "700" },
+  summaryText: {
+    flex: 1, color: "#FFFFFF", fontFamily: "Roboto_400Regular", fontSize: 13, lineHeight: 18,
+  },
+  summaryHighlight: { color: "#FFFFFF", fontFamily: "Roboto_700Bold" },
 
-  submitWrap: {
-    paddingTop: spacing.space3,
-    paddingBottom: spacing.scrollBottomPadding,
+  submitBtn: {
+    flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8,
+    backgroundColor: GREEN, borderRadius: 10, height: 46, marginTop: 4,
   },
+  submitText: { color: NAVY, fontFamily: "Roboto_700Bold", fontSize: 15 },
 });

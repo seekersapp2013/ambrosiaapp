@@ -3,6 +3,18 @@ import { mutation, query } from "./_generated/server";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { internal } from "./_generated/api";
 
+export function tierToStars(tier?: string | null): number {
+  switch ((tier || "").toLowerCase()) {
+    case "diamond": return 5;
+    case "platinum": return 4;
+    case "gold": return 3;
+    case "silver": return 2;
+    case "sapphire":
+    default:
+      return 1;
+  }
+}
+
 export async function createSubscriberHelper(
   ctx: any,
   userId: any,
@@ -33,6 +45,7 @@ export async function createSubscriberHelper(
     practiceLocation?: string;
     languages?: string[];
     specialtiesList?: string[];
+    certifications?: string[];
   }
 ) {
   const existingSubscriber = await ctx.db
@@ -88,6 +101,7 @@ export async function createSubscriberHelper(
     practiceLocation: args.practiceLocation?.trim(),
     languages: args.languages,
     specialtiesList: args.specialtiesList,
+    certifications: args.certifications,
     createdAt: now
   });
 
@@ -217,6 +231,7 @@ export const createSubscriber = mutation({
     practiceLocation: v.optional(v.string()),
     languages: v.optional(v.array(v.string())),
     specialtiesList: v.optional(v.array(v.string())),
+    certifications: v.optional(v.array(v.string())),
   },
   handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
@@ -256,6 +271,7 @@ export const updateSubscriber = mutation({
     practiceLocation: v.optional(v.string()),
     languages: v.optional(v.array(v.string())),
     specialtiesList: v.optional(v.array(v.string())),
+    certifications: v.optional(v.array(v.string())),
   },
   handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
@@ -310,6 +326,7 @@ export const updateSubscriber = mutation({
       practiceLocation: args.practiceLocation !== undefined ? args.practiceLocation.trim() : subscriber.practiceLocation,
       languages: args.languages !== undefined ? args.languages : subscriber.languages,
       specialtiesList: args.specialtiesList !== undefined ? args.specialtiesList : subscriber.specialtiesList,
+      certifications: args.certifications !== undefined ? args.certifications : subscriber.certifications,
       kycExtras: args.kycExtras,
       updatedAt: now,
     });
@@ -403,10 +420,21 @@ export const getMySubscription = query({
       return null;
     }
 
-    return await ctx.db
+    const sub = await ctx.db
       .query("bookingSubscribers")
       .withIndex("by_user", (q) => q.eq("userId", userId))
       .first();
+    if (!sub) return null;
+    const tierData = await ctx.db
+      .query("providerTierData")
+      .withIndex("by_userId", (q) => q.eq("userId", userId))
+      .first();
+    return {
+      ...sub,
+      yearsOfExperience: tierData?.yearsOfExperience ?? null,
+      tier: tierData?.tier ?? "sapphire",
+      tierStars: tierToStars(tierData?.tier),
+    };
   }
 });
 
@@ -648,11 +676,17 @@ export const getSubscriberByUserId = query({
           )
         : (subscriber.averageRating ?? null);
 
-    // Surface provider badges (e.g. Ambrosia Certified badge)
-    const providerBadges = await ctx.db
+    // Tier rating & years of experience from providerTierData
+    const tierData = await ctx.db
+      .query("providerTierData")
+      .withIndex("by_userId", (q) => q.eq("userId", args.userId))
+      .first();
+
+    // Surface active provider badges (e.g. Ambrosia Certified badge)
+    const providerBadges = (await ctx.db
       .query("providerBadges")
       .withIndex("by_userId", (q) => q.eq("userId", args.userId))
-      .collect();
+      .collect()).filter((pb) => pb.isActive);
 
     const badges = await Promise.all(
       providerBadges.map(async (pb) => {
@@ -667,12 +701,18 @@ export const getSubscriberByUserId = query({
       })
     );
 
+    const isCertified = badges.some((b) => b.isCertified) || !!subscriber.isAmbrosiaCertified;
+
     return {
       ...subscriber,
       averageRating: computedAverage,
       reviewsCount: reviews.length,
+      tier: tierData?.tier ?? "sapphire",
+      tierStars: tierToStars(tierData?.tier),
+      yearsOfExperience: tierData?.yearsOfExperience ?? null,
+      certifications: subscriber.certifications ?? [],
       badges,
-      isCertified: badges.length > 0,
+      isCertified,
     };
   },
 });
@@ -1052,4 +1092,175 @@ export const checkProviderAvailability = query({
       }))
     };
   }
+});
+
+
+// ── Admin Provider Certification Management ──────────────────────────────────
+async function ensureAmbrosiaCertifiedBadge(ctx: any, adminUserId: any) {
+  let badge = await ctx.db
+    .query("badges")
+    .filter((q: any) => q.eq(q.field("name"), "ambrosia_certified"))
+    .first();
+  if (!badge) {
+    const badgeId = await ctx.db.insert("badges", {
+      name: "ambrosia_certified",
+      displayName: "Ambrosia Certified",
+      description: "Verified and certified Ambrosia healthcare provider",
+      iconStorageId: "ambrosia_certified",
+      color: "#00E600",
+      badgeType: "admin_awarded",
+      awardableBy: "platform_admin",
+      benefits: { profileBadgeDisplay: true },
+      maxAwardsPerProvider: 1,
+      currentTotalAwards: 0,
+      isActive: true,
+      createdBy: adminUserId,
+      createdAt: Date.now(),
+    });
+    badge = await ctx.db.get(badgeId);
+  }
+  return badge;
+}
+
+export const listProvidersForCertification = query({
+  args: {},
+  handler: async (ctx) => {
+    const subs = await ctx.db.query("bookingSubscribers").collect();
+    return await Promise.all(
+      subs.map(async (sub) => {
+        const profile = await ctx.db
+          .query("profiles")
+          .withIndex("by_userId", (q) => q.eq("userId", sub.userId))
+          .first();
+        const tierData = await ctx.db
+          .query("providerTierData")
+          .withIndex("by_userId", (q) => q.eq("userId", sub.userId))
+          .first();
+        const activeBadges = (await ctx.db
+          .query("providerBadges")
+          .withIndex("by_userId", (q) => q.eq("userId", sub.userId))
+          .collect()).filter((pb) => pb.isActive);
+        return {
+          _id: sub._id,
+          userId: sub.userId,
+          name: profile?.name || profile?.username || sub.jobTitle,
+          username: profile?.username || "",
+          jobTitle: sub.jobTitle,
+          specialization: sub.specialization,
+          isActive: sub.isActive,
+          isCertified: activeBadges.length > 0 || !!sub.isAmbrosiaCertified,
+          tier: tierData?.tier ?? "sapphire",
+          tierStars: tierToStars(tierData?.tier),
+        };
+      })
+    );
+  },
+});
+
+export const setProviderCertified = mutation({
+  args: {
+    userId: v.id("users"),
+    certified: v.boolean(),
+  },
+  handler: async (ctx, args) => {
+    const adminUserId = await getAuthUserId(ctx);
+    if (!adminUserId) throw new Error("Not authenticated");
+
+    const sub = await ctx.db
+      .query("bookingSubscribers")
+      .withIndex("by_user", (q) => q.eq("userId", args.userId))
+      .first();
+    if (!sub) throw new Error("Provider not found");
+
+    const now = Date.now();
+    await ctx.db.patch(sub._id, {
+      isAmbrosiaCertified: args.certified,
+      updatedAt: now,
+    });
+
+    const badge = await ensureAmbrosiaCertifiedBadge(ctx, adminUserId);
+    if (badge) {
+      const existing = await ctx.db
+        .query("providerBadges")
+        .withIndex("by_userId_badgeId", (q) =>
+          q.eq("userId", args.userId).eq("badgeId", badge._id)
+        )
+        .first();
+      if (args.certified) {
+        if (existing) {
+          await ctx.db.patch(existing._id, {
+            isActive: true,
+            revokedAt: undefined,
+            revokedBy: undefined,
+            revokedReason: undefined,
+          });
+        } else {
+          await ctx.db.insert("providerBadges", {
+            userId: args.userId,
+            badgeId: badge._id,
+            awardedBy: adminUserId,
+            awardedByRole: "platform_admin",
+            reason: "Admin certified provider",
+            isActive: true,
+            earnedAt: now,
+          });
+        }
+      } else if (existing) {
+        await ctx.db.patch(existing._id, {
+          isActive: false,
+          revokedAt: now,
+          revokedBy: adminUserId,
+          revokedReason: "Certification revoked by admin",
+        });
+      }
+    }
+
+    return { success: true, certified: args.certified };
+  },
+});
+
+export const certifyAllExistingProviders = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const adminUserId = await getAuthUserId(ctx);
+    const now = Date.now();
+    const subs = await ctx.db.query("bookingSubscribers").collect();
+    let badge: any = null;
+    if (adminUserId) {
+      badge = await ensureAmbrosiaCertifiedBadge(ctx, adminUserId);
+    }
+
+    let updated = 0;
+    for (const sub of subs) {
+      await ctx.db.patch(sub._id, {
+        isAmbrosiaCertified: true,
+        updatedAt: now,
+      });
+      if (badge) {
+        const existing = await ctx.db
+          .query("providerBadges")
+          .withIndex("by_userId_badgeId", (q) =>
+            q.eq("userId", sub.userId).eq("badgeId", badge._id)
+          )
+          .first();
+        if (existing) {
+          if (!existing.isActive) {
+            await ctx.db.patch(existing._id, { isActive: true });
+          }
+        } else {
+          await ctx.db.insert("providerBadges", {
+            userId: sub.userId,
+            badgeId: badge._id,
+            awardedBy: adminUserId || "system",
+            awardedByRole: "platform_admin",
+            reason: "Existing provider certified",
+            isActive: true,
+            earnedAt: now,
+          });
+        }
+      }
+      updated++;
+    }
+    return { updated };
+  },
 });

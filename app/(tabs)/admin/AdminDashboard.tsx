@@ -21,6 +21,7 @@ import { AppBackground } from '@/components/AppBackground';
 import { AppLoader } from '@/components/AppLoader';
 import { MobileCard } from '@/components/MobileCard';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
+import { useNavigationHistory } from '@/context/NavigationHistoryContext';
 import { useColors } from '@/hooks/useColors';
 import { typeScale } from '@/tokens/typography';
 import { spacing } from '@/tokens/spacing';
@@ -56,6 +57,7 @@ function ActionTile({ icon, label, onPress, iconBg, iconColor, C }: {
 
 export default function AdminDashboard() {
   const router = useRouter();
+  const history = useNavigationHistory();
   const C = useColors();
   const [activeScreen, setActiveScreen] = useState<ScreenType>('home');
 
@@ -71,7 +73,7 @@ export default function AdminDashboard() {
   if (!isModerator) {
     return (
       <AppBackground>
-        <ScreenHeader title="Admin Dashboard" onBack={() => router.push('/(tabs)/profile')} />
+        <ScreenHeader title="Admin Dashboard" onBack={() => history.goBack(router, '/(tabs)/profile')} />
         <View style={styles.centeredInner}>
           <View style={[styles.deniedCard, { backgroundColor: C.bgSurface, borderColor: C.borderSubtle }]}>
             <View style={[styles.deniedIconWrap, { backgroundColor: C.isDark ? 'rgba(198,34,41,0.08)' : 'rgba(198,34,41,0.06)' }]}>
@@ -81,7 +83,7 @@ export default function AdminDashboard() {
             <Text style={[styles.deniedSubtitle, { color: C.textMuted }]}>
               You don't have permission to access the admin dashboard.
             </Text>
-            <TouchableOpacity style={[styles.deniedBackBtn, { backgroundColor: C.actionPrimary }]} onPress={() => router.back()}>
+            <TouchableOpacity style={[styles.deniedBackBtn, { backgroundColor: C.actionPrimary }]} onPress={() => history.goBack(router, '/(tabs)/profile')}>
               <Text style={styles.deniedBackBtnText}>Go Back</Text>
             </TouchableOpacity>
           </View>
@@ -104,7 +106,7 @@ export default function AdminDashboard() {
           {activeScreen === 'history'       && <ModerationHistory />}
           {activeScreen === 'settings'      && isAdmin && <ModerationSettingsPanel />}
           {activeScreen === 'roles'         && isAdmin && <RoleManagement />}
-          {activeScreen === 'users'         && isAdmin && <UserManagement />}
+          {activeScreen === 'users'         && isAdmin && <UserRoleAssignment />}
           {activeScreen === 'userManagement' && isAdmin && <UserManagement />}
           {activeScreen === 'ads'           && isAdmin && <AdManagementPanel />}
           {activeScreen === 'notifications' && isAdmin && <NotificationAnalyticsDashboard onBack={() => setActiveScreen('home')} />}
@@ -122,7 +124,7 @@ export default function AdminDashboard() {
           {/* ── Header bar ── */}
           <ScreenHeader
             title="Admin Dashboard"
-            onBack={() => router.push('/(tabs)/profile')}
+            onBack={() => history.goBack(router, '/(tabs)/profile')}
             trailing={
               roleNames ? (
                 <View style={[styles.roleBadge, { backgroundColor: C.isDark ? 'rgba(198,34,41,0.15)' : 'rgba(198,34,41,0.12)', borderColor: C.isDark ? 'rgba(198,34,41,0.35)' : 'rgba(198,34,41,0.25)' }]}>

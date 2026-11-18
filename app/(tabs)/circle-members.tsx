@@ -23,6 +23,7 @@ import { useRouter, useLocalSearchParams } from "expo-router";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
 import { AppBackground } from "@/components/AppBackground";
+import { TopNav } from "@/components/TopNav";
 import { MobileCard } from "@/components/MobileCard";
 import { Colors } from "@/constants/Colors";
 import { useNavigationHistory } from "@/context/NavigationHistoryContext";
@@ -181,6 +182,7 @@ export default function CircleMembersScreen() {
   return (
     <AppBackground>
       <MobileCard>
+        <TopNav showBackButton={false} feedLabel="CIRCLES" />
         {/* Header */}
         <View style={styles.header}>
           <TouchableOpacity
@@ -189,7 +191,7 @@ export default function CircleMembersScreen() {
             accessibilityRole="button"
             accessibilityLabel="Go back"
           >
-            <Ionicons name="arrow-back" size={20} color={Colors.textSecondary} />
+            <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
           </TouchableOpacity>
           <Text style={styles.headerTitle}>
             Members ({membersResult?.total ?? 0})

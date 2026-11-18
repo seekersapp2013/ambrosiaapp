@@ -20,7 +20,7 @@ export default function RecordingsScreen() {
     <AppBackground>
       <ScreenHeader
         title="Recordings"
-        onBack={() => router.replace("/(tabs)/booking" as any)}
+        backFallback="/(tabs)/booking"
       />
       <ScrollView
         showsVerticalScrollIndicator={false}

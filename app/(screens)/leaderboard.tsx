@@ -12,6 +12,9 @@ import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
+import { AppBackground } from "@/components/AppBackground";
+import { ScreenHeader } from "@/components/ui/ScreenHeader";
+import { useNavigationHistory } from "@/context/NavigationHistoryContext";
 import { LeaderboardPodium } from "@/components/leaderboard/LeaderboardPodium";
 import { LeaderboardCard } from "@/components/leaderboard/LeaderboardCard";
 import { typeScale } from "@/tokens/typography";
@@ -20,6 +23,7 @@ import { radius } from "@/tokens/radius";
 
 export default function LeaderboardScreen() {
   const router = useRouter();
+  const history = useNavigationHistory();
 
   const [timeframe, setTimeframe] = useState<"all_time" | "monthly">("all_time");
   const [selectedSpecialty, setSelectedSpecialty] = useState<string | undefined>(undefined);
@@ -35,10 +39,13 @@ export default function LeaderboardScreen() {
 
   if (leaderboard === undefined) {
     return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#00BFA6" />
-        <Text style={styles.loadingText}>Connecting to Live Leaderboard...</Text>
-      </View>
+      <AppBackground style={styles.screen}>
+        <ScreenHeader title="Provider Leaderboard" backFallback="/(tabs)/booking" />
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator size="large" color="#559EFD" />
+          <Text style={styles.loadingText}>Connecting to Live Leaderboard...</Text>
+        </View>
+      </AppBackground>
     );
   }
 
@@ -46,21 +53,19 @@ export default function LeaderboardScreen() {
   const rest = leaderboard.filter((item) => item.rank > 3);
 
   return (
-    <View style={styles.screen}>
+    <AppBackground style={styles.screen}>
       {/* Navigation Header */}
-      <View style={styles.navHeader}>
-        <TouchableOpacity style={styles.navBack} onPress={() => router.back()}>
-          <Ionicons name="arrow-back" size={24} color="#FFFFFF" />
-        </TouchableOpacity>
-        <View style={styles.titleGroup}>
-          <Text style={styles.navTitle}>Provider Leaderboard</Text>
+      <ScreenHeader
+        title="Provider Leaderboard"
+        backFallback="/(tabs)/booking"
+        onBack={() => history.goBack(router, "/(tabs)/booking")}
+        trailing={
           <View style={styles.liveIndicator}>
             <View style={styles.liveDot} />
             <Text style={styles.liveText}>REAL-TIME LIVE</Text>
           </View>
-        </View>
-        <View style={{ width: 24 }} />
-      </View>
+        }
+      />
 
       {/* Timeframe Filter Tabs */}
       <View style={styles.timeframeBar}>
@@ -149,7 +154,7 @@ export default function LeaderboardScreen() {
 
         {leaderboard.length === 0 && (
           <View style={styles.emptyContainer}>
-            <Ionicons name="trophy-outline" size={48} color="#6B7280" />
+            <Ionicons name="trophy-outline" size={48} color="#93C5FD" />
             <Text style={styles.emptyTitle}>No Rankings Available</Text>
             <Text style={styles.emptySub}>
               Be the first provider to earn Experience Points by publishing articles or conducting sessions!
@@ -157,25 +162,25 @@ export default function LeaderboardScreen() {
           </View>
         )}
       </ScrollView>
-    </View>
+    </AppBackground>
   );
 }
 
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: "#0A0A15",
+    backgroundColor: "transparent",
   },
   loadingContainer: {
     flex: 1,
-    backgroundColor: "#0A0A15",
+    backgroundColor: "transparent",
     justifyContent: "center",
     alignItems: "center",
     padding: spacing.lg,
   },
   loadingText: {
     ...typeScale.bodyMedium,
-    color: "#9CA3AF",
+    color: "#93C5FD",
     marginTop: spacing.md,
   },
   navHeader: {

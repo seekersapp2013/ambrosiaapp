@@ -82,7 +82,7 @@ export default function BookingDetailScreen() {
   if (isLoading) {
     return (
       <AppBackground>
-        <ScreenHeader title="Booking Details" onBack={() => router.replace("/(tabs)/booking" as any)}/>
+        <ScreenHeader title="Booking Details" backFallback="/(tabs)/booking" />
         <View style={styles.loadingWrap}>
           <ActivityIndicator size="large" color={Colors.actionPrimary}/>
         </View>
@@ -93,7 +93,7 @@ export default function BookingDetailScreen() {
   if (!booking) {
     return (
       <AppBackground>
-        <ScreenHeader title="Booking Details" onBack={() => router.replace("/(tabs)/booking" as any)}/>
+        <ScreenHeader title="Booking Details" backFallback="/(tabs)/booking" />
         <MobileCard>
           <View style={styles.loadingWrap}>
             <Ionicons name="alert-circle-outline" size={48} color={Colors.statusDanger}/>
@@ -177,7 +177,7 @@ export default function BookingDetailScreen() {
 
   return (
     <AppBackground>
-      <ScreenHeader title="Booking Details" onBack={() => router.replace("/(tabs)/booking" as any)}/>
+      <ScreenHeader title="Booking Details" backFallback="/(tabs)/booking" />
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
         <MobileCard>

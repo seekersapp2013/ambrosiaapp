@@ -23,6 +23,38 @@ export const createLiveStreamRoom = mutation({
       throw new Error("Not authorized to create room for this booking");
     }
 
+    // If this booking belongs to an event, share the event's room across all participants
+    if (booking.eventId) {
+      const event = await ctx.db.get(booking.eventId);
+      const sharedRoomName =
+        event?.liveStreamRoomName ||
+        booking.liveStreamRoomName ||
+        `event-${booking.eventId}`;
+
+      if (event && event.liveStreamRoomName !== sharedRoomName) {
+        await ctx.db.patch(booking.eventId, {
+          liveStreamRoomName: sharedRoomName,
+          liveStreamStatus: event.liveStreamStatus || "NOT_STARTED",
+          updatedAt: Date.now(),
+        });
+      }
+
+      if (booking.liveStreamRoomName !== sharedRoomName) {
+        await ctx.db.patch(args.bookingId, {
+          liveStreamRoomName: sharedRoomName,
+          liveStreamStatus: booking.liveStreamStatus || "NOT_STARTED",
+          updatedAt: Date.now(),
+        });
+      }
+
+      return { roomName: sharedRoomName };
+    }
+
+    // Reuse existing room name if already created on the booking
+    if (booking.liveStreamRoomName) {
+      return { roomName: booking.liveStreamRoomName };
+    }
+
     // Generate unique room name
     const roomName = `booking-${args.bookingId}-${Date.now()}`;
 
@@ -62,8 +94,21 @@ export const getBookingForStream = query({
       .withIndex("by_userId", (q) => q.eq("userId", booking.clientId))
       .first();
 
+    const event = booking.eventId ? await ctx.db.get(booking.eventId) : null;
+
     return {
       ...booking,
+      liveStreamRoomName: event?.liveStreamRoomName || booking.liveStreamRoomName,
+      event: event
+        ? {
+            _id: event._id,
+            title: event.title,
+            eventType: event.eventType || "LIVE_STREAM",
+            maxParticipants: event.maxParticipants,
+            currentParticipants: event.currentParticipants,
+            liveStreamRoomName: event.liveStreamRoomName,
+          }
+        : null,
       provider: provider ? {
         name: provider.name || provider.username,
         username: provider.username,
@@ -311,6 +356,16 @@ export const getBookingForStreamInternal = internalQuery({
     const booking = await ctx.db.get(args.bookingId);
     if (!booking) {
       return null;
+    }
+
+    if (booking.eventId && !booking.liveStreamRoomName) {
+      const event = await ctx.db.get(booking.eventId);
+      if (event?.liveStreamRoomName) {
+        return {
+          ...booking,
+          liveStreamRoomName: event.liveStreamRoomName,
+        };
+      }
     }
 
     return booking;

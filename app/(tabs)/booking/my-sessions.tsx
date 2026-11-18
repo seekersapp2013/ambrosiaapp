@@ -213,7 +213,7 @@ export default function MySessionsScreen() {
           contentContainerStyle={styles.scrollContent}
         >
           <MobileCard>
-            <ScreenHeader title="My Sessions" onBack={() => router.replace("/(tabs)/booking" as any)}/>
+            <ScreenHeader title="My Sessions" backFallback="/(tabs)/booking" />
             <EmptyStateCard icon="ribbon-outline" title="Provider account required"
               subtitle="Set up your provider profile to receive and manage booking requests."
               action={
@@ -237,7 +237,7 @@ export default function MySessionsScreen() {
         <MobileCard>
           <ScreenHeader
             title="My Sessions"
-            onBack={() => router.replace("/(tabs)/booking" as any)}
+            backFallback="/(tabs)/booking"
             trailing={
               <View style={styles.headerTrailing}>
                 {pendingCount > 0 && (

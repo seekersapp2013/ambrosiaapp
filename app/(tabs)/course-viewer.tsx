@@ -20,6 +20,7 @@ import { useRouter, useLocalSearchParams } from "expo-router";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
 import { AppBackground } from "@/components/AppBackground";
+import { TopNav } from "@/components/TopNav";
 import { MobileCard, useCardInsets } from "@/components/MobileCard";
 import { LoadingSpinner } from "@/components/stream/LoadingSpinner";
 import { EmptyState } from "@/components/stream/EmptyState";
@@ -122,6 +123,7 @@ export default function CourseViewerScreen() {
 
   return (
     <AppBackground>
+      <TopNav showBackButton={false} feedLabel="LEARN" />
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}

@@ -22,6 +22,7 @@ import { useRouter, useLocalSearchParams } from "expo-router";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
 import { AppBackground } from "@/components/AppBackground";
+import { TopNav } from "@/components/TopNav";
 import { MobileCard } from "@/components/MobileCard";
 import { EmptyState } from "@/components/stream/EmptyState";
 import { LoadingSpinner } from "@/components/stream/LoadingSpinner";
@@ -229,6 +230,7 @@ export default function CourseContentManagerScreen() {
         showsVerticalScrollIndicator={false}
       >
         <MobileCard>
+          <TopNav showBackButton={false} feedLabel="LEARN" />
           {/* Header */}
           <View style={styles.header}>
             <TouchableOpacity
@@ -237,7 +239,7 @@ export default function CourseContentManagerScreen() {
               accessibilityRole="button"
               accessibilityLabel="Go back"
             >
-              <Ionicons name="arrow-back" size={22} color={Colors.textMuted} />
+              <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
             </TouchableOpacity>
             <Text style={styles.headerTitle} numberOfLines={1}>
               {course.title}

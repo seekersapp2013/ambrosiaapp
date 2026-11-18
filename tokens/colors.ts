@@ -16,13 +16,13 @@ const _raw = {
   // ── Dark backgrounds (v2 "Navy Health" rebrand) ─────────────────────────────
   // Deep navy base replaces the legacy near-black. See brand-design-guide Phase 1.
   bg08:    '#001233',   // base screen background (deepest navy)
-  bg0f:    '#011B45',   // surface — cards, sheets (one step above base)
-  bg17:    '#0E2963',   // elevated surfaces — active tab, dropdowns, chips
+  bg0f:    '#0B2253',   // surface — royal-navy cards, sheets
+  bg17:    '#10357E',   // elevated surfaces — active cards, dropdowns, chips
 
   // ── Navy / blue brand stops ─────────────────────────────────────────────────
   navyBase:     '#001233',
-  navyAlt:      '#011B45',
-  navyElevated: '#0E2963',
+  navyAlt:      '#0B2253',
+  navyElevated: '#10357E',
   royalBlue:    '#0B3B8F',   // card action strip, info accents
 
   // ── Red gradient primary (v2) ───────────────────────────────────────────────
@@ -38,7 +38,7 @@ const _raw = {
   wizardTeal:    '#00D2D2',  // "Step X of 5" label
 
   // ── Neutral light / error field ───────────────────────────────────────────── 
-  neutralLight:  '#E0E6ED',  // light inputs, search bar fill
+  neutralLight:  '#FFFFFF',  // crisp white inputs, search bar fill
   errorField:    '#F8B4B4',  // light-red/pink error input fill
 
   // ── Light backgrounds ──────────────────────────────────────────────────────
@@ -226,25 +226,25 @@ export const DarkColors = {
   statusInfoBg:     _raw.blue_t10,
 
   // ── Borders ────────────────────────────────────────────────────────────────
-  borderDefault:   _raw.white_12,
-  borderSubtle:    _raw.white_08,
-  borderFocus:     _raw.red_t55,
-  borderFilled:    _raw.red_t35,
+  borderDefault:   'rgba(85, 158, 253, 0.38)',
+  borderSubtle:    'rgba(85, 158, 253, 0.24)',
+  borderFocus:     '#559EFD',
+  borderFilled:    'rgba(85, 158, 253, 0.55)',
   borderError:     _raw.error_t55,
-  borderSelected:  _raw.red_primary,
+  borderSelected:  '#559EFD',
 
   // ── Icons ──────────────────────────────────────────────────────────────────
   iconPrimary:   _raw.white,
-  iconSecondary: _raw.gray_9c,
-  iconDisabled:  _raw.gray_6b,
+  iconSecondary: _raw.gray_d1,
+  iconDisabled:  _raw.gray_9c,
   iconOnColor:   _raw.white,
-  iconAccent:    _raw.red_primary,
+  iconAccent:    '#559EFD',
   iconGold:      _raw.red_gold,
 
   // ── Tab bar ────────────────────────────────────────────────────────────────
   // Navy bar, distinct from card bg so it reads as a separate layer
-  bgTabBar:        _raw.navyBase,            // #001233
-  borderTabBar:    _raw.white_08,            // subtle white top border
+  bgTabBar:        '#0A1938',
+  borderTabBar:    'rgba(85, 158, 253, 0.35)',
 
   // ── Engagement row surface ─────────────────────────────────────────────────
   bgEngagement:    _raw.royalBlue,   // royal-blue action strip on feed cards
@@ -274,12 +274,12 @@ export const DarkColors = {
   warning:          _raw.amber,
   textDim:          _raw.gray_6b,
   textFaint:        '#4B5563',
-  borderNeutral:    _raw.white_12,
-  redBorder:        _raw.red_t25,
-  redBorderActive:  _raw.red_t55,
-  redSurface:       _raw.red_t06,
-  redSurfaceMid:    _raw.red_t12,
-  redSurfaceStrong: _raw.red_t15,
+  borderNeutral:    'rgba(85, 158, 253, 0.30)',
+  redBorder:        'rgba(85, 158, 253, 0.38)',
+  redBorderActive:  '#559EFD',
+  redSurface:       'rgba(85, 158, 253, 0.12)',
+  redSurfaceMid:    'rgba(85, 158, 253, 0.20)',
+  redSurfaceStrong: 'rgba(85, 158, 253, 0.28)',
   blueSurface:      'rgba(59,130,246,0.07)',
   blueSurfaceMid:   'rgba(59,130,246,0.12)',
   blueBorder:       'rgba(59,130,246,0.28)',

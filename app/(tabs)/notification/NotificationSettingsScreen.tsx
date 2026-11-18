@@ -24,6 +24,7 @@ import { typeScale } from "@/tokens/typography";
 import { spacing } from "@/tokens/spacing";
 import { radius } from "@/tokens/radius";
 import { AppBackground } from "@/components/AppBackground";
+import { TopNav } from "@/components/TopNav";
 import { MobileCard } from "@/components/MobileCard";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -154,19 +155,22 @@ export function NotificationSettingsScreen({ onBack }: NotificationSettingsScree
   return (
     <AppBackground style={styles.root}>
       <MobileCard style={styles.mobileCard} containerStyle={styles.mobileCardContainer}>
-        {/* ── Header ── */}
-        <View style={[styles.header, { paddingTop: insets.top + spacing.space3 }]}>
+        <TopNav showBackButton={false} feedLabel="NOTIFICATIONS" />
+
+        {/* ── Sub-Header ── */}
+        <View style={styles.header}>
           <TouchableOpacity
             onPress={onBack}
-            style={styles.headerBtn}
+            style={styles.backRow}
+            activeOpacity={0.75}
             accessibilityRole="button"
             accessibilityLabel="Go back"
           >
-            <Ionicons name="arrow-back" size={22} color={Colors.textPrimary} />
+            <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
+            <Text style={styles.headerTitle} allowFontScaling={false}>
+              Notification Settings
+            </Text>
           </TouchableOpacity>
-          <Text style={styles.headerTitle} allowFontScaling={false}>
-            Notification Settings
-          </Text>
           <TouchableOpacity
             onPress={handleReset}
             disabled={isLoading}
@@ -247,34 +251,37 @@ export function NotificationSettingsScreen({ onBack }: NotificationSettingsScree
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.categoryScroll}
             >
-              {CATEGORIES.map((cat) => (
-                <TouchableOpacity
-                  key={cat.id}
-                  onPress={() => setActiveCategory(cat.id)}
-                  style={[
-                    styles.categoryChip,
-                    activeCategory === cat.id && styles.categoryChipActive,
-                  ]}
-                  accessibilityRole="button"
-                  accessibilityLabel={cat.label}
-                  accessibilityState={{ selected: activeCategory === cat.id }}
-                >
-                  <Ionicons
-                    name={cat.icon}
-                    size={13}
-                    color={activeCategory === cat.id ? Colors.textPrimary : Colors.iconSecondary}
-                  />
-                  <Text
+              {CATEGORIES.map((cat) => {
+                const active = activeCategory === cat.id;
+                return (
+                  <TouchableOpacity
+                    key={cat.id}
+                    onPress={() => setActiveCategory(cat.id)}
                     style={[
-                      styles.categoryChipText,
-                      activeCategory === cat.id && styles.categoryChipTextActive,
+                      styles.categoryChip,
+                      active && styles.categoryChipActive,
                     ]}
-                    allowFontScaling={false}
+                    accessibilityRole="button"
+                    accessibilityLabel={cat.label}
+                    accessibilityState={{ selected: active }}
                   >
-                    {cat.label}
-                  </Text>
-                </TouchableOpacity>
-              ))}
+                    <Ionicons
+                      name={cat.icon}
+                      size={13}
+                      color="#0B2253"
+                    />
+                    <Text
+                      style={[
+                        styles.categoryChipText,
+                        active && styles.categoryChipTextActive,
+                      ]}
+                      allowFontScaling={false}
+                    >
+                      {cat.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
             </ScrollView>
           </View>
 
@@ -375,11 +382,18 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "space-between",
     paddingHorizontal: spacing.space4,
-    paddingBottom: spacing.space3,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.borderSubtle,
+    paddingTop: 4,
+    paddingBottom: spacing.space2,
     gap: spacing.space2,
+  },
+  backRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingVertical: 4,
+    flex: 1,
   },
   headerBtn: {
     width: 36,
@@ -389,17 +403,23 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   headerTitle: {
-    ...typeScale.headingMD,
-    color: Colors.textPrimary,
-    flex: 1,
+    fontFamily: "Roboto_500Medium",
+    fontSize: 15,
+    fontWeight: "600",
+    color: "#FFFFFF",
   },
   resetBtn: {
-    paddingHorizontal: spacing.space2,
-    paddingVertical: spacing.space1,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 10,
+    backgroundColor: "rgba(16, 53, 126, 0.75)",
+    borderWidth: 1,
+    borderColor: "rgba(85, 158, 253, 0.45)",
   },
   resetText: {
     ...typeScale.labelSM,
-    color: Colors.textMuted,
+    color: "#559EFD",
+    fontWeight: "600",
   },
   resetTextDisabled: {
     opacity: 0.4,
@@ -458,15 +478,12 @@ const styles = StyleSheet.create({
 
   // Category bar — fixed height so chips never stretch
   categoryBar: {
-    borderTopWidth: 1,
-    borderBottomWidth: 1,
-    borderColor: Colors.borderSubtle,
-    height: 52,
+    height: 48,
     justifyContent: "center",
   },
   categoryScroll: {
     paddingHorizontal: spacing.space4,
-    paddingVertical: spacing.space2,
+    paddingVertical: spacing.space1,
     gap: spacing.space2,
     alignItems: "center",
   },
@@ -474,24 +491,23 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
-    paddingHorizontal: spacing.space3,
+    paddingHorizontal: 14,
     paddingVertical: 7,
     borderRadius: radius.radiusFull,
-    backgroundColor: Colors.bgElevated,
-    borderWidth: 1,
-    borderColor: Colors.borderSubtle,
+    backgroundColor: "#559EFD",
     height: 34,
   },
   categoryChipActive: {
-    backgroundColor: Colors.actionPrimary,
-    borderColor: Colors.actionPrimary,
+    backgroundColor: "#FFFFFF",
   },
   categoryChipText: {
     ...typeScale.labelSM,
-    color: Colors.iconSecondary,
+    color: "#0B2253",
+    fontWeight: "600",
   },
   categoryChipTextActive: {
-    color: Colors.textPrimary,
+    color: "#0B2253",
+    fontWeight: "700",
   },
 
   // Column headers

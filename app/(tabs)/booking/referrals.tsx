@@ -64,7 +64,7 @@ export default function ReferralsScreen() {
     <AppBackground>
       <ScreenHeader
         title="Referrals"
-        onBack={() => router.replace("/(tabs)/booking" as any)}
+        backFallback="/(tabs)/booking"
         trailing={
           isProvider ? (
             <TouchableOpacity

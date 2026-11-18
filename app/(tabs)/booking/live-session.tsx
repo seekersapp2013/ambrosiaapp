@@ -35,6 +35,7 @@ import { AppBackground } from "@/components/AppBackground";
 import { MobileCard } from "@/components/MobileCard";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import { PrimaryButton, SecondaryButton, DestructiveButton } from "@/components/ui/Button";
+import { useNavigationHistory } from "@/context/NavigationHistoryContext";
 import { LiveStreamRoom } from "@/components/booking/LiveStreamRoom";
 import { AudioRoomView } from "@/components/booking/AudioRoomView";
 import { MediaTestView } from "@/components/booking/MediaTestView";
@@ -100,6 +101,28 @@ function formatTime(t: string): string {
  * no runtime request is needed for these via LiveKit RN).
  */
 async function requestMediaPermissions(audioOnly: boolean): Promise<boolean> {
+  if (Platform.OS === "web") {
+    try {
+      const mediaDevices = (navigator as any)?.mediaDevices;
+      if (mediaDevices?.getUserMedia) {
+        const stream = await mediaDevices.getUserMedia({
+          audio: true,
+          video: !audioOnly,
+        });
+        stream.getTracks().forEach((t: any) => t.stop());
+      }
+      return true;
+    } catch {
+      Alert.alert(
+        "Permissions Required",
+        audioOnly
+          ? "Please allow microphone access in your browser to join the audio room."
+          : "Please allow camera and microphone access in your browser to join the live session."
+      );
+      return false;
+    }
+  }
+
   if (Platform.OS !== "android") return true;
 
   try {
@@ -128,8 +151,11 @@ async function requestMediaPermissions(audioOnly: boolean): Promise<boolean> {
         "Permissions Required",
         audioOnly
           ? "Microphone access is required to join the audio room. Please grant it in your device settings."
-          : "Camera and microphone access are required to join the session. Please grant them in your device settings.",
-        [{ text: "OK" }]
+          : "Camera and microphone access are required to join the live session. Please grant them in your device settings.",
+        [
+          { text: "Cancel", style: "cancel" },
+          { text: "Open Settings", onPress: () => Linking.openSettings() },
+        ]
       );
     }
 
@@ -183,6 +209,7 @@ function DetailRow({
 // ─── Main screen ──────────────────────────────────────────────────────────────
 export default function LiveSessionScreen() {
   const router = useRouter();
+  const history = useNavigationHistory();
   const { bookingId } = useLocalSearchParams<{ bookingId: string }>();
 
   const [view,          setView]          = useState<SessionView>("join");
@@ -248,10 +275,8 @@ export default function LiveSessionScreen() {
     setView("connecting");
 
     try {
-      // 1. Create room if it doesn't exist yet
-      if (!(booking as any).liveStreamRoomName) {
-        await createRoom({ bookingId: bookingId as any });
-      }
+      // 1. Ensure LiveKit room is initialized on the booking (idempotent)
+      await createRoom({ bookingId: bookingId as any });
 
       const participantName =
         isProvider
@@ -307,7 +332,7 @@ export default function LiveSessionScreen() {
   if (booking === undefined) {
     return (
       <AppBackground>
-        <ScreenHeader title="Session" onBack={() => router.replace("/(tabs)/booking" as any)} />
+        <ScreenHeader title="Session" backFallback="/(tabs)/booking" />
         <View style={styles.centerWrap}>
           <ActivityIndicator size="large" color={Colors.actionPrimary} />
         </View>
@@ -318,7 +343,7 @@ export default function LiveSessionScreen() {
   if (!booking) {
     return (
       <AppBackground>
-        <ScreenHeader title="Session" onBack={() => router.replace("/(tabs)/booking" as any)} />
+        <ScreenHeader title="Session" backFallback="/(tabs)/booking" />
         <MobileCard>
           <View style={styles.centerWrap}>
             <Ionicons name="alert-circle-outline" size={48} color={Colors.statusDanger} />
@@ -349,6 +374,14 @@ export default function LiveSessionScreen() {
     }
     // Standard video session
     if (tokenData) {
+      const bAny = booking as any;
+      const isEventSession = Boolean(eventId || bAny?.sessionType === "ONE_TO_MANY");
+      const hostName =
+        booking?.provider?.name ?? booking?.provider?.username ?? "Broadcaster";
+      const sessionTitle =
+        bAny?.event?.title ??
+        (isEventSession ? "Live Event Broadcast" : `Session with ${otherPartyName}`);
+
       return (
         <LiveStreamRoom
           token={tokenData.token}
@@ -356,6 +389,10 @@ export default function LiveSessionScreen() {
           roomName={tokenData.roomName}
           bookingId={bookingId!}
           isProvider={isProvider}
+          isEvent={isEventSession}
+          providerId={bAny?.providerId ? String(bAny.providerId) : undefined}
+          providerName={hostName}
+          sessionTitle={sessionTitle}
           onEnd={() => setView("ended")}
           onLeave={() => setView("join")}
         />
@@ -396,7 +433,7 @@ export default function LiveSessionScreen() {
   if (view === "ended" || hasEnded) {
     return (
       <AppBackground>
-        <ScreenHeader title="Session Ended" onBack={() => router.replace("/(tabs)/booking" as any)} />
+        <ScreenHeader title="Session Ended" backFallback="/(tabs)/booking" />
         <ScrollView
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.scrollContent}
@@ -447,8 +484,8 @@ export default function LiveSessionScreen() {
             <View style={styles.endedActions}>
               <PrimaryButton
                 label="Back to Bookings"
-                onPress={() => router.replace("/(tabs)/booking" as any)}
-                icon={<Ionicons name="calendar-outline" size={18} color="#FFFFFF" />}
+                onPress={() => history.goBack(router, "/(tabs)/booking")}
+                icon={<Ionicons name="calendar-outline" size={18} color="#001233" />}
                 accessibilityLabel="Go back to bookings"
               />
             </View>
@@ -462,7 +499,7 @@ export default function LiveSessionScreen() {
   const b = booking as any;
   return (
     <AppBackground>
-      <ScreenHeader title="Join Session" onBack={() => router.replace("/(tabs)/booking" as any)} />
+      <ScreenHeader title="Join Session" backFallback="/(tabs)/booking" />
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
@@ -556,22 +593,22 @@ export default function LiveSessionScreen() {
             {hasEnded ? (
               <SecondaryButton
                 label="Back to Bookings"
-                onPress={() => router.replace("/(tabs)/booking" as any)}
+                onPress={() => history.goBack(router, "/(tabs)/booking")}
                 accessibilityLabel="Go back to bookings"
               />
             ) : (
               <>
                 <PrimaryButton
-                  label={isAudioEvent ? "Join Audio Room" : "Join Session"}
+                  label={isAudioEvent ? "Join Audio Room" : "Join Live Session"}
                   onPress={handleJoin}
                   disabled={!canJoin}
-                  icon={<Ionicons name={isAudioEvent ? "mic-outline" : "videocam-outline"} size={20} color="#FFFFFF" />}
+                  icon={<Ionicons name={isAudioEvent ? "mic-outline" : "videocam-outline"} size={20} color="#001233" />}
                   accessibilityLabel={canJoin ? "Join the session" : "Session not yet joinable"}
                 />
                 <SecondaryButton
                   label={isAudioEvent ? "Test Microphone" : "Test Audio & Video"}
                   onPress={() => setView("testing")}
-                  icon={<Ionicons name="hardware-chip-outline" size={18} color={Colors.textPrimary} />}
+                  icon={<Ionicons name="hardware-chip-outline" size={18} color="#FFFFFF" />}
                   style={styles.testBtn}
                   accessibilityLabel="Test your camera and microphone before joining"
                 />

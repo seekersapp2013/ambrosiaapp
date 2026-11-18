@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
-import { getAuthUserId } from "@convex-dev/auth/server";
+import { getAuthUserId, getAuthSessionId } from "@convex-dev/auth/server";
+import { internal } from "./_generated/api";
 import { getUserActiveRoles } from "./moderationHelpers";
 
 const RESERVED_USERNAMES = new Set([
@@ -418,6 +419,13 @@ export const getProfileByUserId = query({
             sessionCurrency: subscriber.sessionCurrency,
             practiceLocation: subscriber.practiceLocation,
             aboutUser: subscriber.aboutUser,
+            yearsOfExperience: (subscriber as any).yearsOfExperience,
+            consultationModes: (subscriber as any).consultationModes,
+            specialtiesList: (subscriber as any).specialtiesList,
+            languages: (subscriber as any).languages,
+            averageRating: (subscriber as any).averageRating,
+            tierStars: (subscriber as any).tierStars,
+            isCertified: (subscriber as any).isCertified ?? true,
           }
         : null,
       stats: {
@@ -445,6 +453,14 @@ export const getMyProfile = query({
 
     const user = await ctx.db.get(userId);
 
+    const upcomingBookingsCount = await ctx.db
+      .query("bookings")
+      .withIndex("by_client", (q) => q.eq("clientId", userId))
+      .collect()
+      .then((rows) =>
+        rows.filter((b) => b.status === "CONFIRMED" || b.status === "PENDING").length
+      );
+
     if (!profile) {
       return {
         userId,
@@ -454,14 +470,25 @@ export const getMyProfile = query({
         bio: null,
         avatar: null,
         phoneNumber: null,
+        detectedCountry: null,
         interests: null,
         pinHash: null,
         primaryCurrency: null,
+        dateOfBirth: null,
+        gender: null,
+        location: null,
+        emergencyContact: null,
+        medicalConditions: null,
+        allergies: null,
+        familyHealthHistory: null,
+        lifestyleHabits: null,
+        otherHealthNotes: null,
         stats: {
           articles: 0,
           reels: 0,
           followers: 0,
           following: 0,
+          upcomingBookings: upcomingBookingsCount,
         },
       };
     }
@@ -507,15 +534,27 @@ export const getMyProfile = query({
       .withIndex("userId", (q) => q.eq("userId", userId))
       .first();
 
+    const kycExtras = (profile as any)?.kycExtras || {};
+
     return {
       ...profile,
       user,
       primaryCurrency: wallet?.primaryCurrency ?? null,
+      dateOfBirth: kycExtras.dateOfBirth ?? null,
+      gender: kycExtras.gender ?? null,
+      location: kycExtras.location ?? profile.detectedCountry ?? null,
+      emergencyContact: kycExtras.emergencyContact ?? null,
+      medicalConditions: kycExtras.medicalConditions ?? null,
+      allergies: kycExtras.allergies ?? null,
+      familyHealthHistory: kycExtras.familyHealthHistory ?? null,
+      lifestyleHabits: kycExtras.lifestyleHabits ?? null,
+      otherHealthNotes: kycExtras.otherHealthNotes ?? null,
       stats: {
         articles: articleCount,
         reels: reelCount,
         followers: followersCount,
         following: followingCount,
+        upcomingBookings: upcomingBookingsCount,
       },
     };
   },
@@ -541,7 +580,9 @@ export const searchProfiles = query({
       matchingProfiles.map(async (profile) => {
         const user = await ctx.db.get(profile.userId);
         const avatarUrl = profile.avatar
-          ? await ctx.storage.getUrl(profile.avatar)
+          ? profile.avatar.startsWith("http")
+            ? profile.avatar
+            : await ctx.storage.getUrl(profile.avatar).catch(() => null)
           : null;
         return {
           ...profile,
@@ -907,7 +948,7 @@ export const createProfilesForExistingUsers = mutation({
   },
 });
 
-// Update profile fields (name, bio, interests, avatar storage ID, username)
+// Update profile fields (personal info, health profile, interests, avatar storage ID, username)
 export const updateProfile = mutation({
   args: {
     name: v.optional(v.string()),
@@ -915,6 +956,17 @@ export const updateProfile = mutation({
     interests: v.optional(v.array(v.string())),
     avatar: v.optional(v.string()),
     username: v.optional(v.string()),
+    phoneNumber: v.optional(v.string()),
+    email: v.optional(v.string()),
+    dateOfBirth: v.optional(v.string()),
+    gender: v.optional(v.string()),
+    location: v.optional(v.string()),
+    emergencyContact: v.optional(v.string()),
+    medicalConditions: v.optional(v.string()),
+    allergies: v.optional(v.string()),
+    familyHealthHistory: v.optional(v.string()),
+    lifestyleHabits: v.optional(v.string()),
+    otherHealthNotes: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
@@ -928,10 +980,102 @@ export const updateProfile = mutation({
     if (!profile) throw new Error("Profile not found");
 
     const updateData: Record<string, unknown> = { updatedAt: Date.now() };
-    if (args.name !== undefined) updateData.name = args.name;
+    if (args.name !== undefined) {
+      updateData.name = args.name;
+      await ctx.db.patch(userId, { name: args.name });
+    }
     if (args.bio !== undefined) updateData.bio = args.bio;
     if (args.interests !== undefined) updateData.interests = args.interests;
     if (args.avatar !== undefined) updateData.avatar = args.avatar;
+    if (args.phoneNumber !== undefined) updateData.phoneNumber = args.phoneNumber;
+
+    if (args.email !== undefined) {
+      const newEmail = args.email.trim().toLowerCase();
+      if (newEmail) {
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail)) {
+          throw new Error("Enter a valid email address.");
+        }
+        const user = await ctx.db.get(userId);
+        if (newEmail !== (user?.email ?? "").toLowerCase()) {
+          const existingAuthAccount = await ctx.db
+            .query("authAccounts")
+            .withIndex("providerAndAccountId", (q) =>
+              q.eq("provider", "password").eq("providerAccountId", newEmail)
+            )
+            .first();
+          if (existingAuthAccount && existingAuthAccount.userId !== userId) {
+            throw new Error("This email address is already in use by another account.");
+          }
+
+          const existingEmailUser = await ctx.db
+            .query("users")
+            .withIndex("email", (q) => q.eq("email", newEmail))
+            .first();
+          if (existingEmailUser && existingEmailUser._id !== userId) {
+            throw new Error("This email address is already in use by another account.");
+          }
+
+          await ctx.db.patch(userId, { email: newEmail });
+
+          const myPasswordAccount = await ctx.db
+            .query("authAccounts")
+            .withIndex("userIdAndProvider", (q) =>
+              q.eq("userId", userId).eq("provider", "password")
+            )
+            .first();
+          if (myPasswordAccount) {
+            await ctx.db.patch(myPasswordAccount._id, { providerAccountId: newEmail });
+          }
+        }
+      }
+    }
+
+    const existingExtras =
+      (profile as any).kycExtras && typeof (profile as any).kycExtras === "object"
+        ? { ...(profile as any).kycExtras }
+        : {};
+    let extrasChanged = false;
+    if (args.dateOfBirth !== undefined) {
+      existingExtras.dateOfBirth = args.dateOfBirth;
+      extrasChanged = true;
+    }
+    if (args.gender !== undefined) {
+      existingExtras.gender = args.gender;
+      extrasChanged = true;
+    }
+    if (args.location !== undefined) {
+      existingExtras.location = args.location;
+      updateData.detectedCountry = args.location;
+      extrasChanged = true;
+    }
+    if (args.emergencyContact !== undefined) {
+      existingExtras.emergencyContact = args.emergencyContact;
+      extrasChanged = true;
+    }
+    if (args.medicalConditions !== undefined) {
+      existingExtras.medicalConditions = args.medicalConditions;
+      extrasChanged = true;
+    }
+    if (args.allergies !== undefined) {
+      existingExtras.allergies = args.allergies;
+      extrasChanged = true;
+    }
+    if (args.familyHealthHistory !== undefined) {
+      existingExtras.familyHealthHistory = args.familyHealthHistory;
+      extrasChanged = true;
+    }
+    if (args.lifestyleHabits !== undefined) {
+      existingExtras.lifestyleHabits = args.lifestyleHabits;
+      extrasChanged = true;
+    }
+    if (args.otherHealthNotes !== undefined) {
+      existingExtras.otherHealthNotes = args.otherHealthNotes;
+      extrasChanged = true;
+    }
+
+    if (extrasChanged) {
+      updateData.kycExtras = existingExtras;
+    }
 
     if (args.username !== undefined) {
       const normalized = normalizeUsername(args.username);
@@ -966,6 +1110,66 @@ export const updateProfile = mutation({
   },
 });
 
+// Change password strictly for the currently authenticated user session
+export const changePassword = mutation({
+  args: {
+    newPassword: v.string(),
+    confirmPassword: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    const sessionId = await getAuthSessionId(ctx);
+    if (!userId || !sessionId) {
+      throw new Error("Unauthorized: You must be logged in to change your password.");
+    }
+
+    const session = await ctx.db.get(sessionId);
+    if (
+      !session ||
+      session.userId !== userId ||
+      (session.expirationTime && session.expirationTime < Date.now())
+    ) {
+      throw new Error("Unauthorized: Invalid or expired session.");
+    }
+
+    const user = await ctx.db.get(userId);
+    if (!user) {
+      throw new Error("Unauthorized: User not found.");
+    }
+
+    if (!args.newPassword || args.newPassword.length < 8) {
+      throw new Error("Password must be at least 8 characters long.");
+    }
+    if (args.newPassword !== args.confirmPassword) {
+      throw new Error("New Password and Confirm Password do not match.");
+    }
+
+    const authAccount = await ctx.db
+      .query("authAccounts")
+      .withIndex("userIdAndProvider", (q) =>
+        q.eq("userId", userId).eq("provider", "password")
+      )
+      .first();
+
+    if (!authAccount) {
+      throw new Error("Password login is not enabled for this account.");
+    }
+
+    await ctx.runMutation(internal.auth.store, {
+      args: {
+        type: "modifyAccount",
+        provider: "password",
+        account: {
+          id: authAccount.providerAccountId,
+          secret: args.newPassword,
+        },
+      },
+    });
+
+    return { success: true, message: "Password changed successfully." };
+  },
+});
+
 // Generate a Convex storage upload URL for profile pictures
 export const generateUploadUrl = mutation({
   args: {},
@@ -980,7 +1184,20 @@ export const generateUploadUrl = mutation({
 export const getProfilePictureUrl = query({
   args: { storageId: v.string() },
   handler: async (ctx, args) => {
-    return await ctx.storage.getUrl(args.storageId);
+    if (!args.storageId) return null;
+    if (
+      args.storageId.startsWith("http://") ||
+      args.storageId.startsWith("https://") ||
+      args.storageId.startsWith("data:") ||
+      args.storageId.startsWith("file:")
+    ) {
+      return args.storageId;
+    }
+    try {
+      return await ctx.storage.getUrl(args.storageId);
+    } catch {
+      return null;
+    }
   },
 });
 
@@ -999,7 +1216,9 @@ export const getMyReels = query({
     const reelsWithUrls = await Promise.all(
       reels.map(async (reel) => {
         const posterUrl = reel.poster
-          ? await ctx.storage.getUrl(reel.poster)
+          ? reel.poster.startsWith("http")
+            ? reel.poster
+            : await ctx.storage.getUrl(reel.poster).catch(() => null)
           : null;
         return { ...reel, posterUrl };
       })

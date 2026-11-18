@@ -116,17 +116,21 @@ function renderItems(state: any, navigation: any, C: ReturnType<typeof useColors
 
   const history = useNavigationHistory();
   const activeColor = "#FFFFFF";
-  const inactiveColor = "#3890F6"; // Vibrant blue matching exact Figma tab bar
+  const inactiveColor = "#559EFD"; // Sky blue per brand design guide
+  const currentRoute = state.routes[state.index];
 
   return visibleRoutes.map((route: any) => {
     const tabConfig = TABS.find((t) => t.name === route.name)!;
-    const isFocused = state.index === state.routes.indexOf(route);
+    const isDirectlyFocused = currentRoute?.name === route.name;
+    const isFocused = isDirectlyFocused || history.activeTab === route.name;
 
     const onPress = () => {
       const event = navigation.emit({ type: "tabPress", target: route.key, canPreventDefault: true });
-      if (!isFocused && !event.defaultPrevented) {
-        history.clear();
-        navigation.navigate(route.name);
+      if (!event.defaultPrevented) {
+        if (!isDirectlyFocused) {
+          history.clear();
+          navigation.navigate(route.name);
+        }
       }
     };
 
@@ -140,6 +144,14 @@ function renderItems(state: any, navigation: any, C: ReturnType<typeof useColors
         accessibilityLabel={tabConfig.label}
         accessibilityState={{ selected: isFocused }}
       >
+        {isFocused && (
+          <View
+            style={[
+              tabStyles.activeBlock,
+              { backgroundColor: "#0E2963" },
+            ]}
+          />
+        )}
         <Ionicons
           name={tabConfig.icon}
           size={22}

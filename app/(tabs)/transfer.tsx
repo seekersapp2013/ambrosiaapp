@@ -1,26 +1,27 @@
 import React, { useState, useEffect, useRef } from "react";
 import {
   View, Text, TouchableOpacity, StyleSheet,
-  ScrollView, TextInput,
+  ScrollView, TextInput, ActivityIndicator,
   KeyboardAvoidingView, Platform,
 } from "react-native";
 import { useRouter } from "expo-router";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Ionicons } from "@expo/vector-icons";
-import { Colors } from "@/tokens/colors";
-import { useColors } from "@/hooks/useColors";
-import { typeScale } from "@/tokens/typography";
+import { LinearGradient } from "expo-linear-gradient";
 import { spacing } from "@/tokens/spacing";
 import { AppBackground } from "@/components/AppBackground";
-import { ScreenHeader } from "@/components/ui/ScreenHeader";
-import { PrimaryButton } from "@/components/ui/Button";
-import { AppInput } from "@/components/ui/Input";
-import { BaseCard } from "@/components/ui/Card";
-import { MobileCard } from "@/components/MobileCard";
+import { TopNav } from "@/components/TopNav";
+import { useNavigationHistory } from "@/context/NavigationHistoryContext";
 import {
   CURRENCIES, Currency, CURRENCY_SYMBOLS, CURRENCY_LABELS, formatAmount,
 } from "@/utils/currency";
+
+const GREEN = "#2CE51A";
+const SKY = "#559EFD";
+const NAVY = "#001233";
+const AMBER = "#F5A623";
+const RED = "#FF6B6B";
 
 type SearchedUser = {
   username: string;
@@ -29,10 +30,10 @@ type SearchedUser = {
 };
 
 export default function TransferScreen() {
-  const C = useColors();
   const router = useRouter();
+  const history = useNavigationHistory();
 
-  // ── State ─────────────────────────────────────────────────────────────────
+  // â”€â”€ State â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const [selectedCurrency, setSelectedCurrency] = useState<Currency>("USD");
   const [currencyDropdownOpen, setCurrencyDropdownOpen] = useState(false);
   const [transferAmount, setTransferAmount] = useState("");
@@ -43,7 +44,7 @@ export default function TransferScreen() {
   const searchInputRef = useRef<TextInput>(null);
   const currencySynced = useRef(false);
 
-  // ── Convex ────────────────────────────────────────────────────────────────
+  // â”€â”€ Convex â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const walletBalance = useQuery(
     (api as any)["wallets/getWalletBalance"].getWalletBalance,
     { currency: selectedCurrency },
@@ -64,7 +65,7 @@ export default function TransferScreen() {
     }
   }, [walletBalance?.primaryCurrency]);
 
-  // ── Derived ───────────────────────────────────────────────────────────────
+  // â”€â”€ Derived â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const parsedAmount = parseFloat(transferAmount);
   const currentBalance =
     (walletBalance?.balances as Record<string, number> | undefined)?.[selectedCurrency] ?? 0;
@@ -72,7 +73,7 @@ export default function TransferScreen() {
   const hasSufficientFunds = parsedAmount <= currentBalance;
   const isValid = hasAmount && !!selectedUser && hasSufficientFunds;
 
-  // ── Handlers ──────────────────────────────────────────────────────────────
+  // â”€â”€ Handlers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const handleUserSelect = (user: SearchedUser) => {
     setSelectedUser(user);
     setSearchQuery(user.username);
@@ -110,7 +111,7 @@ export default function TransferScreen() {
       setTransferAmount("");
       setSelectedUser(null);
       setSearchQuery("");
-      setTimeout(() => router.replace("/(tabs)/wallet"), 2000);
+      setTimeout(() => history.goBack(router, "/(tabs)/wallet"), 2000);
     } catch (error) {
       const errMsg = error instanceof Error ? error.message : "Transfer failed";
       setMessage({ text: `Error: ${errMsg}`, isError: true });
@@ -125,8 +126,18 @@ export default function TransferScreen() {
     Array.isArray(searchResults) &&
     searchResults.length > 0;
 
+
+  const avatar = (u: { name?: string; username?: string }) => (
+    <View style={styles.userAvatar}>
+      <Text style={styles.userAvatarText}>
+        {(u.name ?? u.username ?? "?")[0].toUpperCase()}
+      </Text>
+    </View>
+  );
+
   return (
     <AppBackground style={{ flex: 1 }}>
+      <TopNav />
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -137,18 +148,21 @@ export default function TransferScreen() {
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
-          <MobileCard>
-            <ScreenHeader
-              title="Transfer Funds"
-              onBack={() => router.replace("/(tabs)/wallet")}
-            />
-          {/* Balance pill */}
+          <TouchableOpacity
+            style={styles.backRow}
+            onPress={() => history.goBack(router, "/(tabs)/wallet")}
+            activeOpacity={0.8}
+          >
+            <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
+            <Text style={styles.backText}>Transfer Funds</Text>
+          </TouchableOpacity>
+
           {walletBalance !== undefined && (
-            <View style={[styles.balancePill, { backgroundColor: C.statusInfoBg, borderColor: C.palette.blue }]}>
-              <Ionicons name="wallet-outline" size={14} color={C.statusInfo} />
-              <Text style={[styles.balancePillText, { color: C.textMuted }]}>
+            <View style={styles.balancePill}>
+              <Ionicons name="wallet-outline" size={14} color={SKY} />
+              <Text style={styles.balancePillText}>
                 Available:{" "}
-                <Text style={[styles.balancePillAmount, { color: C.textPrimary }]}>
+                <Text style={styles.balancePillAmount}>
                   {formatAmount(currentBalance, selectedCurrency)}
                 </Text>
               </Text>
@@ -156,22 +170,22 @@ export default function TransferScreen() {
           )}
 
           {/* Recipient search */}
-          <BaseCard style={styles.section}>
-            <Text style={[styles.sectionTitle, { color: C.textPrimary }]}>Search & Select Recipient</Text>
-            <Text style={[styles.fieldLabel, { color: C.textMuted }]}>
-              Search by username or name <Text style={[styles.required, { color: C.statusInfo }]}>*</Text>
+          <LinearGradient colors={["#1B4FA8", "#0B2A63"]} style={styles.section}>
+            <Text style={styles.sectionTitle}>Search & Select Recipient</Text>
+            <Text style={styles.fieldLabel}>
+              Search by username or name <Text style={{ color: GREEN }}>*</Text>
             </Text>
 
-            <View style={[styles.searchRow, { borderColor: C.borderDefault, backgroundColor: C.bgSurface }, selectedUser ? { borderColor: C.palette.blue, backgroundColor: C.statusInfoBg } : null]}>
+            <View style={styles.searchRow}>
               <Ionicons
                 name={selectedUser ? "person-circle-outline" : "search-outline"}
                 size={18}
-                color={selectedUser ? C.statusInfo : C.textMuted}
-                style={{ marginRight: spacing.space2 }}
+                color={selectedUser ? GREEN : "#64748B"}
+                style={{ marginRight: 8 }}
               />
               <TextInput
                 ref={searchInputRef}
-                style={[styles.searchInline, { color: C.textPrimary }]}
+                style={styles.searchInline}
                 value={searchQuery}
                 onChangeText={(v) => {
                   setSearchQuery(v);
@@ -179,7 +193,7 @@ export default function TransferScreen() {
                   setMessage(null);
                 }}
                 placeholder="Search by username or name..."
-                placeholderTextColor={C.textDisabled}
+                placeholderTextColor="#64748B"
                 autoCapitalize="none"
                 autoCorrect={false}
                 editable={!isProcessing}
@@ -189,14 +203,13 @@ export default function TransferScreen() {
                   onPress={handleClearUser}
                   hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                 >
-                  <Ionicons name="close-circle" size={18} color={C.textMuted} />
+                  <Ionicons name="close-circle" size={18} color="#64748B" />
                 </TouchableOpacity>
               )}
             </View>
 
-            {/* Search results dropdown */}
             {showDropdown && (
-              <View style={[styles.dropdownList, { backgroundColor: C.bgElevated, borderColor: C.borderDefault }]}>
+              <View style={styles.dropdownList}>
                 {(searchResults as any[]).slice(0, 8).map((user: any) => (
                   <TouchableOpacity
                     key={user._id ?? user.username}
@@ -210,22 +223,17 @@ export default function TransferScreen() {
                     }
                     activeOpacity={0.8}
                   >
-                    <View style={styles.userAvatar}>
-                      <Text style={styles.userAvatarText}>
-                        {(user.name ?? user.username ?? "?")[0].toUpperCase()}
-                      </Text>
-                    </View>
+                    {avatar(user)}
                     <View style={styles.userInfo}>
-                      <Text style={[styles.userUsername, { color: C.textPrimary }]}>@{user.username}</Text>
-                      {user.name ? <Text style={[styles.userName, { color: C.textMuted }]}>{user.name}</Text> : null}
+                      <Text style={styles.userUsername}>@{user.username}</Text>
+                      {user.name ? <Text style={styles.userName}>{user.name}</Text> : null}
                     </View>
-                    <Ionicons name="chevron-forward" size={14} color={C.textDisabled} />
+                    <Ionicons name="chevron-forward" size={14} color="#64748B" />
                   </TouchableOpacity>
                 ))}
               </View>
             )}
 
-            {/* No results */}
             {!selectedUser &&
               searchQuery.trim().length >= 1 &&
               Array.isArray(searchResults) &&
@@ -233,44 +241,41 @@ export default function TransferScreen() {
                 <Text style={styles.noResults}>No users found for "{searchQuery}"</Text>
               )}
 
-            {/* Selected user chip */}
             {selectedUser && (
               <View style={styles.selectedUserChip}>
-                <View style={styles.userAvatar}>
-                  <Text style={styles.userAvatarText}>
-                    {(selectedUser.name ?? selectedUser.username ?? "?")[0].toUpperCase()}
-                  </Text>
-                </View>
+                {avatar(selectedUser)}
                 <View style={{ flex: 1 }}>
-                  <Text style={[styles.userUsername, { color: C.textPrimary }]}>@{selectedUser.username}</Text>
-                  {selectedUser.name ? <Text style={[styles.userName, { color: C.textMuted }]}>{selectedUser.name}</Text> : null}
+                  <Text style={[styles.userUsername, { color: "#FFFFFF" }]}>@{selectedUser.username}</Text>
+                  {selectedUser.name ? (
+                    <Text style={[styles.userName, { color: "#D6E6FF" }]}>{selectedUser.name}</Text>
+                  ) : null}
                 </View>
-                <Ionicons name="checkmark-circle" size={18} color={C.statusSuccess} />
+                <Ionicons name="checkmark-circle" size={18} color={GREEN} />
               </View>
             )}
-          </BaseCard>
+          </LinearGradient>
 
           {/* Currency */}
-          <BaseCard style={styles.section}>
-            <Text style={[styles.sectionTitle, { color: C.textPrimary }]}>Currency</Text>
+          <LinearGradient colors={["#1B4FA8", "#0B2A63"]} style={styles.section}>
+            <Text style={styles.sectionTitle}>Currency</Text>
             <TouchableOpacity
-              style={[styles.dropdownBtn, { borderColor: C.borderDefault, backgroundColor: C.bgSurface }]}
+              style={styles.dropdownBtn}
               onPress={() => setCurrencyDropdownOpen((v) => !v)}
               activeOpacity={0.85}
               disabled={isProcessing}
             >
-              <Text style={[styles.dropdownBtnText, { color: C.textSecondary }]}>
+              <Text style={styles.dropdownBtnText}>
                 {CURRENCY_SYMBOLS[selectedCurrency]}{"  "}{selectedCurrency} — {CURRENCY_LABELS[selectedCurrency]}
               </Text>
               <Ionicons
                 name={currencyDropdownOpen ? "chevron-up" : "chevron-down"}
                 size={16}
-                color={C.textMuted}
+                color={NAVY}
               />
             </TouchableOpacity>
 
             {currencyDropdownOpen && (
-              <View style={[styles.dropdownList, { backgroundColor: C.bgElevated, borderColor: C.borderDefault }]}>
+              <View style={styles.dropdownList}>
                 {CURRENCIES.map((c) => (
                   <TouchableOpacity
                     key={c}
@@ -278,74 +283,79 @@ export default function TransferScreen() {
                     onPress={() => { setSelectedCurrency(c); setCurrencyDropdownOpen(false); }}
                     activeOpacity={0.8}
                   >
-                    <Text style={[styles.dropdownItemSymbol, { color: C.textPrimary }]}>{CURRENCY_SYMBOLS[c]}</Text>
+                    <Text style={styles.dropdownItemSymbol}>{CURRENCY_SYMBOLS[c]}</Text>
                     <View style={styles.dropdownItemInfo}>
-                      <Text style={[styles.dropdownItemCode, { color: C.textPrimary }]}>{c}</Text>
-                      <Text style={[styles.dropdownItemName, { color: C.textMuted }]}>{CURRENCY_LABELS[c]}</Text>
+                      <Text style={styles.dropdownItemCode}>{c}</Text>
+                      <Text style={styles.dropdownItemName}>{CURRENCY_LABELS[c]}</Text>
                     </View>
                     {selectedCurrency === c && (
-                      <Ionicons name="checkmark" size={16} color={C.statusInfo} />
+                      <Ionicons name="checkmark" size={16} color={NAVY} />
                     )}
                   </TouchableOpacity>
                 ))}
               </View>
             )}
-          </BaseCard>
+          </LinearGradient>
 
           {/* Amount */}
-          <BaseCard style={styles.section}>
-            <Text style={[styles.sectionTitle, { color: C.textPrimary }]}>
-              Amount ({CURRENCY_SYMBOLS[selectedCurrency]})
-            </Text>
-            <AppInput
+          <LinearGradient colors={["#1B4FA8", "#0B2A63"]} style={styles.section}>
+            <Text style={styles.sectionTitle}>Amount ({CURRENCY_SYMBOLS[selectedCurrency]})</Text>
+            <TextInput
+              style={[
+                styles.amountInput,
+                hasAmount && !hasSufficientFunds ? { borderWidth: 1.5, borderColor: RED } : null,
+              ]}
               value={transferAmount}
               onChangeText={(v) => { setTransferAmount(v); setMessage(null); }}
               placeholder="0.00"
+              placeholderTextColor="#64748B"
               keyboardType="decimal-pad"
               returnKeyType="done"
               editable={!isProcessing}
-              error={hasAmount && !hasSufficientFunds ? "Insufficient balance" : undefined}
-              hint={walletBalance ? `Available: ${formatAmount(currentBalance, selectedCurrency)}` : undefined}
-              containerStyle={styles.noMargin}
             />
-          </BaseCard>
+            {hasAmount && !hasSufficientFunds ? (
+              <Text style={[styles.hint, { color: RED }]}>Insufficient balance</Text>
+            ) : walletBalance ? (
+              <Text style={styles.hint}>
+                Available: {formatAmount(currentBalance, selectedCurrency)}
+              </Text>
+            ) : null}
+          </LinearGradient>
 
           {/* Status message */}
           {message && (
-            <View style={[
-              styles.messageCard,
-              message.isError
-                ? [styles.messageError, { backgroundColor: C.statusDangerBg, borderColor: C.palette.error }]
-                : [styles.messageSuccess, { backgroundColor: C.statusSuccessBg, borderColor: C.palette.green }],
-            ]}>
+            <View
+              style={[
+                styles.messageCard,
+                { borderColor: message.isError ? AMBER : GREEN },
+              ]}
+            >
               <Ionicons
                 name={message.isError ? "alert-circle-outline" : "checkmark-circle-outline"}
                 size={16}
-                color={message.isError ? C.statusDanger : C.statusSuccess}
+                color={message.isError ? AMBER : GREEN}
               />
-              <Text style={[
-                styles.messageText,
-                message.isError
-                  ? [styles.messageTextError, { color: C.statusDanger }]
-                  : [styles.messageTextSuccess, { color: C.statusSuccess }],
-              ]}>
-                {message.text}
-              </Text>
+              <Text style={styles.messageText}>{message.text}</Text>
             </View>
           )}
 
-          {/* Submit button inside scroll — clears tab bar */}
-          <View style={styles.submitWrap}>
-            <PrimaryButton
-              label={hasAmount && selectedUser ? `Transfer ${selectedCurrency}` : "Transfer"}
-              onPress={handleTransfer}
-              disabled={!isValid}
-              loading={isProcessing}
-              color={C.statusInfo}
-              icon={<Ionicons name="swap-horizontal" size={20} color="#FFFFFF" />}
-            />
-          </View>
-          </MobileCard>
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={handleTransfer}
+            disabled={!isValid || isProcessing}
+            style={[styles.primaryBtn, (!isValid || isProcessing) && { opacity: 0.5 }]}
+          >
+            {isProcessing ? (
+              <ActivityIndicator color={NAVY} />
+            ) : (
+              <>
+                <Ionicons name="swap-horizontal" size={20} color={NAVY} />
+                <Text style={styles.primaryBtnText}>
+                  {hasAmount && selectedUser ? `Transfer ${selectedCurrency}` : "Transfer"}
+                </Text>
+              </>
+            )}
+          </TouchableOpacity>
         </ScrollView>
       </KeyboardAvoidingView>
     </AppBackground>
@@ -354,136 +364,110 @@ export default function TransferScreen() {
 
 const styles = StyleSheet.create({
   scroll: { flex: 1 },
-  scrollContent: { padding: spacing.space4, gap: spacing.space4 },
+  scrollContent: {
+    width: "100%", maxWidth: 460, alignSelf: "center",
+    paddingHorizontal: 18, marginTop: 8, gap: 14,
+    paddingBottom: spacing.scrollBottomPadding,
+  },
+  backRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  backText: { fontFamily: "Roboto_400Regular", fontSize: 14, color: "#FFFFFF" },
 
   balancePill: {
-    flexDirection: "row", alignItems: "center", gap: 6,
-    alignSelf: "flex-start",
-    backgroundColor: Colors.statusInfoBg,
-    borderWidth: 1, borderColor: Colors.palette.blue,
-    borderRadius: 20, paddingHorizontal: spacing.space3, paddingVertical: 7,
+    flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start",
+    borderRadius: 18, borderWidth: 1, borderColor: SKY,
+    backgroundColor: "rgba(10,30,80,0.55)",
+    paddingHorizontal: 12, paddingVertical: 7,
   },
-  balancePillText: { ...typeScale.bodySM, color: Colors.textMuted },
-  balancePillAmount: { color: Colors.textPrimary, fontWeight: "700" },
+  balancePillText: { fontFamily: "Roboto_400Regular", fontSize: 13, color: "#FFFFFF" },
+  balancePillAmount: { fontFamily: "Roboto_700Bold", color: "#FFFFFF" },
 
   section: {
-    flexDirection: "column",
-    alignItems: "stretch",
-    marginBottom: 0,
+    borderRadius: 14, borderWidth: 1, borderColor: "rgba(120,190,255,0.7)",
+    padding: 16,
   },
   sectionTitle: {
-    ...typeScale.headingMD,
-    color: Colors.textPrimary, marginBottom: spacing.space3,
+    fontFamily: "Roboto_700Bold", fontSize: 15, color: "#FFFFFF", marginBottom: 12,
   },
   fieldLabel: {
-    ...typeScale.bodySM,
-    fontWeight: "500",
-    color: Colors.textMuted, marginBottom: 6,
+    fontFamily: "Roboto_400Regular", fontSize: 13, color: "#FFFFFF", marginBottom: 6,
   },
-  required: { color: Colors.statusInfo },
 
-  // Recipient search row
   searchRow: {
     flexDirection: "row", alignItems: "center",
-    borderWidth: 1.5, borderColor: Colors.borderDefault,
-    borderRadius: 12, backgroundColor: Colors.bgSurface,
-    paddingHorizontal: spacing.space3,
-    height: 56,
-  },
-  searchRowSelected: {
-    borderColor: Colors.palette.blue,
-    backgroundColor: Colors.statusInfoBg,
+    backgroundColor: "#FFFFFF", borderRadius: 10, height: 42,
+    paddingHorizontal: 12,
   },
   searchInline: {
-    flex: 1,
-    ...typeScale.bodyMD,
-    color: Colors.textPrimary,
-    height: "100%",
+    flex: 1, height: "100%", color: NAVY,
+    fontFamily: "Roboto_400Regular", fontSize: 14,
   },
 
-  // Search results dropdown
   dropdownList: {
-    backgroundColor: Colors.bgElevated,
-    borderWidth: 1, borderColor: Colors.borderDefault,
-    borderRadius: 12, overflow: "hidden",
-    marginTop: 6,
-    shadowColor: "#000", shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3, shadowRadius: 8, elevation: 8,
+    backgroundColor: "#FFFFFF", borderRadius: 10, overflow: "hidden", marginTop: 6,
+    elevation: 8,
   },
   userItem: {
     flexDirection: "row", alignItems: "center", gap: 10,
-    paddingHorizontal: spacing.space4, paddingVertical: 11,
-    borderBottomWidth: 1, borderBottomColor: Colors.borderSubtle,
+    paddingHorizontal: 14, paddingVertical: 10,
+    borderBottomWidth: 1, borderBottomColor: "#E2E8F0",
   },
   userAvatar: {
     width: 34, height: 34, borderRadius: 17,
-    backgroundColor: Colors.statusInfoBg,
-    borderWidth: 1, borderColor: Colors.palette.blue,
+    backgroundColor: "#E6F0FF", borderWidth: 1, borderColor: SKY,
     justifyContent: "center", alignItems: "center",
   },
-  userAvatarText: { ...typeScale.labelMD, color: Colors.statusInfo },
+  userAvatarText: { fontFamily: "Roboto_700Bold", fontSize: 14, color: NAVY },
   userInfo: { flex: 1 },
-  userUsername: { ...typeScale.labelMD, color: Colors.textPrimary },
-  userName: { ...typeScale.caption, color: Colors.textMuted, marginTop: 1 },
+  userUsername: { fontFamily: "Roboto_500Medium", fontSize: 14, color: NAVY },
+  userName: { fontFamily: "Roboto_400Regular", fontSize: 12, color: "#64748B", marginTop: 1 },
 
   noResults: {
-    ...typeScale.bodySM,
-    color: Colors.textDisabled,
-    marginTop: spacing.space2, textAlign: "center",
+    fontFamily: "Roboto_400Regular", fontSize: 13, color: "#D6E6FF",
+    marginTop: 8, textAlign: "center",
   },
 
   selectedUserChip: {
-    flexDirection: "row", alignItems: "center", gap: 10,
-    marginTop: 10,
-    backgroundColor: Colors.statusInfoBg,
-    borderWidth: 1, borderColor: Colors.palette.blue,
-    borderRadius: 10, paddingHorizontal: spacing.space3, paddingVertical: 10,
+    flexDirection: "row", alignItems: "center", gap: 10, marginTop: 10,
+    backgroundColor: "rgba(10,30,80,0.55)", borderWidth: 1, borderColor: SKY,
+    borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10,
   },
 
-  // Currency dropdown
   dropdownBtn: {
-    flexDirection: "row", alignItems: "center",
-    justifyContent: "space-between",
-    borderWidth: 1.5, borderColor: Colors.borderDefault,
-    borderRadius: 12, paddingHorizontal: spacing.space4, paddingVertical: 13,
-    backgroundColor: Colors.bgSurface,
+    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+    backgroundColor: "#FFFFFF", borderRadius: 10, height: 42, paddingHorizontal: 12,
   },
-  dropdownBtnText: { ...typeScale.labelMD, color: Colors.textSecondary },
+  dropdownBtnText: { fontFamily: "Roboto_500Medium", fontSize: 14, color: NAVY },
   dropdownItem: {
-    flexDirection: "row", alignItems: "center", gap: spacing.space3,
-    paddingHorizontal: spacing.space4, paddingVertical: 12,
-    borderBottomWidth: 1, borderBottomColor: Colors.borderSubtle,
+    flexDirection: "row", alignItems: "center", gap: 12,
+    paddingHorizontal: 14, paddingVertical: 11,
+    borderBottomWidth: 1, borderBottomColor: "#E2E8F0",
   },
-  dropdownItemActive: { backgroundColor: Colors.statusInfoBg },
+  dropdownItemActive: { backgroundColor: "#E6F0FF" },
   dropdownItemSymbol: {
-    ...typeScale.headingSM,
-    color: Colors.textPrimary, width: 24, textAlign: "center",
+    fontFamily: "Roboto_700Bold", fontSize: 15, color: NAVY, width: 24, textAlign: "center",
   },
   dropdownItemInfo: { flex: 1 },
-  dropdownItemCode: { ...typeScale.labelMD, color: Colors.textPrimary },
-  dropdownItemName: { ...typeScale.caption, color: Colors.textMuted, marginTop: 1 },
+  dropdownItemCode: { fontFamily: "Roboto_500Medium", fontSize: 14, color: NAVY },
+  dropdownItemName: { fontFamily: "Roboto_400Regular", fontSize: 12, color: "#64748B", marginTop: 1 },
 
-  noMargin: { marginBottom: 0 },
+  amountInput: {
+    backgroundColor: "#FFFFFF", borderRadius: 10, height: 42, paddingHorizontal: 12,
+    color: NAVY, fontFamily: "Roboto_400Regular", fontSize: 15,
+  },
+  hint: { fontFamily: "Roboto_400Regular", fontSize: 12, color: "#D6E6FF", marginTop: 6 },
 
-  // Status messages
   messageCard: {
-    flexDirection: "row", alignItems: "flex-start", gap: spacing.space2,
+    flexDirection: "row", alignItems: "flex-start", gap: 8,
     borderRadius: 12, padding: 14, borderWidth: 1,
+    backgroundColor: "rgba(10,30,80,0.55)",
   },
-  messageError: {
-    backgroundColor: Colors.statusDangerBg,
-    borderColor: Colors.palette.error,
+  messageText: {
+    flex: 1, fontFamily: "Roboto_400Regular", fontSize: 13, lineHeight: 18, color: "#FFFFFF",
   },
-  messageSuccess: {
-    backgroundColor: Colors.statusSuccessBg,
-    borderColor: Colors.palette.green,
-  },
-  messageText: { flex: 1, ...typeScale.bodySM, lineHeight: 18 },
-  messageTextError: { color: Colors.statusDanger },
-  messageTextSuccess: { color: Colors.statusSuccess },
 
-  submitWrap: {
-    paddingTop: spacing.space3,
-    paddingBottom: spacing.scrollBottomPadding,
+  primaryBtn: {
+    flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8,
+    backgroundColor: GREEN, borderRadius: 10, height: 46, marginTop: 4,
   },
+  primaryBtnText: { fontFamily: "Roboto_700Bold", fontSize: 15, color: NAVY },
 });
