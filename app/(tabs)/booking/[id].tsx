@@ -20,6 +20,7 @@ import { AppBackground } from "@/components/AppBackground";
 import { TopNav } from "@/components/TopNav";
 import { useTabBarHeight } from "@/utils/useDeviceClass";
 import { SignatureProviderCard } from "@/components/booking/SignatureProviderCard";
+import { ProviderProfileView } from "@/components/provider/ProviderProfileView";
 
 type BookingStep = "profile" | "mode" | "datetime" | "confirm" | "confirmed";
 type ConsultationMode = "ONLINE" | "IN_PERSON";
@@ -112,13 +113,16 @@ function formatTimeReadable(time24: string): string {
 export default function BookingDetailScreen() {
   const router = useRouter();
   const tabBarHeight = useTabBarHeight();
-  const { id, condition, referralId } = useLocalSearchParams<{
+  const { id, condition, referralId, startStep } = useLocalSearchParams<{
     id: string;
     condition?: string;
     referralId?: string;
+    startStep?: string;
   }>();
 
-  const [step, setStep] = useState<BookingStep>("profile");
+  const [step, setStep] = useState<BookingStep>(
+    startStep === "mode" ? "mode" : "profile"
+  );
   const [consultationMode, setConsultationMode] =
     useState<ConsultationMode>("ONLINE");
 
@@ -382,6 +386,17 @@ export default function BookingDetailScreen() {
       Alert.alert("Error", err?.message || "Could not cancel booking.");
     }
   };
+
+  if (step === "profile") {
+    return (
+      <ProviderProfileView
+        userId={id as Id<"users">}
+        feedLabel="BOOKING"
+        onBack={handleBack}
+        onBookPress={() => setStep("mode")}
+      />
+    );
+  }
 
   return (
     <AppBackground>

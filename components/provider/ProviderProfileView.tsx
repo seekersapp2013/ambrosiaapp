@@ -1,0 +1,805 @@
+import React, { useState } from "react";
+import {
+  View,
+  Text,
+  TouchableOpacity,
+  StyleSheet,
+  ScrollView,
+  ActivityIndicator,
+  Image,
+  Share,
+  Pressable,
+  Alert,
+} from "react-native";
+import { useQuery, useMutation } from "convex/react";
+import { api } from "@/convex/_generated/api";
+import { Id } from "@/convex/_generated/dataModel";
+import { useRouter } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { LinearGradient } from "expo-linear-gradient";
+
+import { Colors } from "@/tokens/colors";
+import { useColors } from "@/hooks/useColors";
+import { spacing } from "@/tokens/spacing";
+import { radius } from "@/tokens/radius";
+import { typeScale } from "@/tokens/typography";
+import { elevation } from "@/tokens/shadows";
+
+import { AppBackground } from "@/components/AppBackground";
+import { TopNav } from "@/components/TopNav";
+import { AppLoader } from "@/components/AppLoader";
+import { PrimaryButton, SecondaryButton, IconButton } from "@/components/ui/Button";
+import { EmptyStateCard } from "@/components/ui/Card";
+import { SignatureProviderCard } from "@/components/booking/SignatureProviderCard";
+import { ReviewSummary } from "@/components/tier/ReviewSummary";
+import { ReviewCard } from "@/components/tier/ReviewCard";
+
+type PublicProfileTab = "reviews" | "posts" | "interests" | "followers" | "following";
+
+const ALL_PUBLIC_TABS: {
+  key: PublicProfileTab;
+  icon: keyof typeof Ionicons.glyphMap;
+  activeIcon: keyof typeof Ionicons.glyphMap;
+  label: string;
+}[] = [
+  { key: "reviews",   icon: "star-outline",       activeIcon: "star",       label: "Reviews" },
+  { key: "posts",     icon: "grid-outline",       activeIcon: "grid",       label: "Posts" },
+  { key: "interests", icon: "heart-outline",      activeIcon: "heart",      label: "Topics" },
+  { key: "followers", icon: "people-outline",     activeIcon: "people",     label: "Followers" },
+  { key: "following", icon: "person-add-outline", activeIcon: "person-add", label: "Following" },
+];
+
+function timeAgo(ts: number): string {
+  const diff = Date.now() - ts;
+  const days = Math.floor(diff / 86400000);
+  if (days < 1) return "today";
+  if (days === 1) return "1d ago";
+  if (days < 30) return `${days}d ago`;
+  const months = Math.floor(days / 30);
+  if (months < 12) return `${months}mo ago`;
+  return `${Math.floor(months / 12)}y ago`;
+}
+
+export interface ProviderProfileViewProps {
+  userId: Id<"users">;
+  feedLabel?: string;
+  onBack?: () => void;
+  onBookPress?: () => void;
+}
+
+export function ProviderProfileView({
+  userId,
+  feedLabel = "PROVIDER",
+  onBack,
+  onBookPress,
+}: ProviderProfileViewProps) {
+  const C = useColors();
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+
+  const currentUser = useQuery(api.users.viewer);
+  const isOwnProfile = !!currentUser?._id && currentUser._id === userId;
+
+  const publicProfile = useQuery(api.profiles.getProfileByUserId, { userId });
+  const providerArticles = useQuery(api.articles.getArticlesByAuthor, { authorId: userId });
+  const providerReels = useQuery(api.reels.getReelsByAuthor, { authorId: userId });
+  const providerFollowers = useQuery(api.follows.getFollowers, { userId });
+  const providerFollowing = useQuery(api.follows.getFollowing, { userId });
+  const userCircles = useQuery(api.circles.getCirclesByUserId, { userId });
+
+  const providerReviews = useQuery(api.providerReviews.getProviderReviews, {
+    providerId: userId,
+    limit: 50,
+  });
+  const reviewSummary = useQuery(api.providerReviews.getProviderReviewSummary, {
+    providerId: userId,
+  });
+
+  const followUser = useMutation(api.follows.followUser);
+  const replyToReview = useMutation(api.providerReviews.replyToReview);
+
+  const [activeTab, setActiveTab] = useState<PublicProfileTab>("posts");
+  const [followPending, setFollowPending] = useState(false);
+
+  const handleBack = () => {
+    if (onBack) {
+      onBack();
+    } else {
+      router.back();
+    }
+  };
+
+  if (publicProfile === undefined) {
+    return <AppLoader />;
+  }
+
+  if (!publicProfile) {
+    return (
+      <AppBackground style={styles.centered}>
+        <TopNav showBackButton onBack={handleBack} feedLabel={feedLabel} />
+        <View style={{ flex: 1, justifyContent: "center", alignItems: "center", padding: 20 }}>
+          <Text style={[styles.mutedText, { color: C.textMuted }]}>
+            Profile not found.
+          </Text>
+        </View>
+      </AppBackground>
+    );
+  }
+
+  const activeSubscription = publicProfile.subscriber;
+  const avatarUri = publicProfile.avatar || null;
+  const roleList = (publicProfile.roles || []) as any[];
+  const roleName = roleList.find((r: any) => r.isPrimaryAdmin)?.name ?? roleList[0]?.name;
+  const providerDisplayName = publicProfile.name || publicProfile.username || "Ambrosia User";
+
+  const visibleTabs = activeSubscription
+    ? ALL_PUBLIC_TABS
+    : ALL_PUBLIC_TABS.filter((t) => t.key !== "reviews");
+
+  const handleToggleFollow = async () => {
+    if (followPending) return;
+    setFollowPending(true);
+    try {
+      await followUser({ followingId: userId });
+    } catch (err: any) {
+      Alert.alert("Error", err?.message ?? "Could not update follow status.");
+    } finally {
+      setFollowPending(false);
+    }
+  };
+
+  const handleShareProfile = async () => {
+    try {
+      const shareUrl = publicProfile.username
+        ? `https://app.ambrosia.africa/${publicProfile.username}`
+        : "https://app.ambrosia.africa";
+      await Share.share({
+        message: `Check out ${providerDisplayName} on Ambrosia (@${publicProfile.username || ""}):\n${shareUrl}`,
+        url: shareUrl,
+      });
+    } catch {}
+  };
+
+  const handleBook = () => {
+    if (onBookPress) {
+      onBookPress();
+    } else {
+      router.push(`/(tabs)/booking/${userId}?startStep=mode` as any);
+    }
+  };
+
+  const handleSubmitReply = async (reviewId: string, replyText: string) => {
+    await replyToReview({
+      reviewId: reviewId as Id<"providerReviews">,
+      reply: replyText,
+    });
+  };
+
+  const renderReviews = () => {
+    if (providerReviews === undefined || reviewSummary === undefined) {
+      return <ActivityIndicator color={C.actionPrimary} style={{ marginTop: 32 }} />;
+    }
+
+    return (
+      <View style={styles.listGap}>
+        {reviewSummary.totalReviews > 0 && <ReviewSummary summary={reviewSummary} />}
+        {providerReviews.length === 0 ? (
+          <EmptyStateCard
+            icon="star-outline"
+            title="No reviews yet"
+            subtitle="Reviews from patients who booked an appointment with this provider will appear here."
+            style={styles.emptyPad}
+          />
+        ) : (
+          providerReviews.map((review: any) => (
+            <ReviewCard
+              key={review._id}
+              review={review}
+              providerName={providerDisplayName}
+              canReply={isOwnProfile}
+              onSubmitReply={handleSubmitReply}
+            />
+          ))
+        )}
+      </View>
+    );
+  };
+
+  const renderPosts = () => {
+    if (providerArticles === undefined || providerReels === undefined) {
+      return <ActivityIndicator color={C.actionPrimary} style={{ marginTop: 32 }} />;
+    }
+
+    const combinedPosts = [
+      ...(providerArticles || []).map((a: any) => ({ ...a, postType: "article" })),
+      ...(providerReels || []).map((r: any) => ({ ...r, postType: "reel" })),
+    ].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+    if (!combinedPosts.length) {
+      return (
+        <EmptyStateCard
+          icon="document-text-outline"
+          title="No content yet"
+          subtitle="This creator hasn't published any articles or pulses yet."
+          style={styles.emptyPad}
+        />
+      );
+    }
+
+    return (
+      <View style={styles.listGap}>
+        {combinedPosts.map((post: any) => {
+          const isReel = post.postType === "reel";
+          return (
+            <TouchableOpacity
+              key={post._id}
+              style={[styles.postCard, { backgroundColor: C.bgSurface, borderColor: C.borderSubtle }]}
+              onPress={() => {
+                if (isReel) {
+                  router.push({ pathname: "/(tabs)/reel-viewer", params: { reelId: post._id } } as any);
+                } else {
+                  router.push({ pathname: "/(tabs)/article-viewer", params: { articleId: post._id } } as any);
+                }
+              }}
+              activeOpacity={0.85}
+            >
+              {post.coverImage || post.thumbnailUrl ? (
+                <Image
+                  source={{ uri: post.coverImage || post.thumbnailUrl }}
+                  style={styles.postThumb}
+                  resizeMode="cover"
+                  accessible={false}
+                />
+              ) : (
+                <View style={[styles.postThumb, styles.postThumbPlaceholder, { backgroundColor: C.bgElevated }]}>
+                  <Ionicons
+                    name={isReel ? "play-circle-outline" : "document-text-outline"}
+                    size={22}
+                    color={C.iconSecondary}
+                  />
+                </View>
+              )}
+              <View style={styles.postInfo}>
+                <View style={styles.postTitleRow}>
+                  <Text style={[styles.postTitle, { color: C.textPrimary }]} numberOfLines={2} allowFontScaling>
+                    {post.title || post.caption || "Untitled"}
+                  </Text>
+                </View>
+                <View style={styles.tagRow}>
+                  <View
+                    style={[
+                      styles.tagChip,
+                      { backgroundColor: isReel ? Colors.palette.primaryCoral + "22" : C.statusInfoBg },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.tagChipText,
+                        { color: isReel ? Colors.palette.primaryCoral : C.statusInfo },
+                      ]}
+                      allowFontScaling={false}
+                    >
+                      {isReel ? "Pulse" : "Article"}
+                    </Text>
+                  </View>
+                  {(post.tags as string[] | undefined)?.slice(0, 2).map((tag: string) => (
+                    <View key={tag} style={[styles.tagChip, { backgroundColor: C.statusInfoBg }]}>
+                      <Text style={[styles.tagChipText, { color: C.statusInfo }]} allowFontScaling={false}>
+                        {tag}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+                <View style={styles.postMeta}>
+                  <Ionicons name="eye-outline" size={12} color={C.iconDisabled} />
+                  <Text style={[styles.postMetaText, { color: C.textDisabled }]} allowFontScaling={false}>
+                    {post.views ?? 0} views • {timeAgo(post.createdAt || Date.now())}
+                  </Text>
+                </View>
+              </View>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+    );
+  };
+
+  const renderInterests = () => {
+    const topics = publicProfile.interests || [];
+    if (!topics.length) {
+      return (
+        <EmptyStateCard
+          icon="heart-outline"
+          title="No topics listed"
+          subtitle="This provider hasn't selected any health topics yet."
+          style={styles.emptyPad}
+        />
+      );
+    }
+    return (
+      <View style={styles.interestsWrap}>
+        <Text style={[styles.sectionLabel, { color: C.textMuted }]} allowFontScaling={false}>
+          Health Topics & Specialties
+        </Text>
+        <View style={styles.chipsRow}>
+          {topics.map((interest: string) => (
+            <View
+              key={interest}
+              style={[styles.chip, { backgroundColor: C.bgPrimarySubtle, borderColor: C.borderFilled }]}
+            >
+              <Text style={[styles.chipText, { color: C.actionPrimary }]} allowFontScaling={false}>
+                {interest}
+              </Text>
+            </View>
+          ))}
+        </View>
+      </View>
+    );
+  };
+
+  const renderFollowList = (
+    list: any[] | undefined,
+    emptyIcon: keyof typeof Ionicons.glyphMap,
+    emptyTitle: string,
+    emptySub: string
+  ) => {
+    if (list === undefined) {
+      return <ActivityIndicator color={C.actionPrimary} style={{ marginTop: 32 }} />;
+    }
+    if (!list.length) {
+      return <EmptyStateCard icon={emptyIcon} title={emptyTitle} subtitle={emptySub} style={styles.emptyPad} />;
+    }
+    return (
+      <View style={styles.listGap}>
+        {list.map((f) => {
+          const targetUserId = f.followerId || f.followingId || f.userId;
+          return (
+            <TouchableOpacity
+              key={f._id}
+              style={[styles.followRow, { borderBottomColor: C.borderSubtle }]}
+              onPress={() => {
+                if (targetUserId) {
+                  router.push({ pathname: "/(tabs)/profile", params: { userId: targetUserId } } as any);
+                }
+              }}
+              activeOpacity={0.75}
+            >
+              <View style={[styles.followAvatar, { backgroundColor: C.bgElevated, borderColor: C.borderSubtle }]}>
+                {f.profile?.avatar ? (
+                  <Image source={{ uri: f.profile.avatar }} style={styles.followAvatarImg} accessible={false} />
+                ) : (
+                  <Ionicons name="person" size={20} color={C.iconSecondary} />
+                )}
+              </View>
+              <View style={styles.followInfo}>
+                <Text style={[styles.followName, { color: C.textPrimary }]} numberOfLines={1} allowFontScaling>
+                  {f.user?.name || f.profile?.name || "Unknown"}
+                </Text>
+                {f.profile?.username ? (
+                  <Text style={[styles.followUsername, { color: C.textMuted }]} allowFontScaling>
+                    @{f.profile.username}
+                  </Text>
+                ) : null}
+                {f.createdAt ? (
+                  <Text style={[styles.followTime, { color: C.textDisabled }]} allowFontScaling={false}>
+                    {timeAgo(f.createdAt)}
+                  </Text>
+                ) : null}
+              </View>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+    );
+  };
+
+  const renderTabContent = () => {
+    switch (activeTab) {
+      case "reviews":
+        return renderReviews();
+      case "posts":
+        return renderPosts();
+      case "interests":
+        return renderInterests();
+      case "followers":
+        return renderFollowList(
+          providerFollowers as any[],
+          "people-outline",
+          "No followers yet",
+          "This user doesn't have any followers yet."
+        );
+      case "following":
+        return renderFollowList(
+          providerFollowing as any[],
+          "person-add-outline",
+          "Not following anyone",
+          "This user is not following anyone yet."
+        );
+    }
+  };
+
+  return (
+    <AppBackground style={styles.root}>
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: 100 + insets.bottom }]}
+        showsVerticalScrollIndicator={false}
+      >
+        <TopNav feedLabel={feedLabel} showBackButton onBack={handleBack} />
+
+        {/* HERO — Signature Provider / Profile Card */}
+        <View style={{ paddingHorizontal: 18, paddingTop: 12, paddingBottom: 14 }}>
+          {activeSubscription?.specialization ? (
+            <Text
+              style={{
+                fontFamily: "Roboto_700Bold",
+                fontSize: 20,
+                fontWeight: "700",
+                color: "#00E600",
+                letterSpacing: 0.4,
+                marginBottom: 4,
+              }}
+              allowFontScaling={false}
+            >
+              {activeSubscription.specialization.toUpperCase()}
+            </Text>
+          ) : null}
+
+          <SignatureProviderCard
+            name={providerDisplayName}
+            experience={
+              activeSubscription?.aboutUser?.match(/(\d+\s*yrs?\s*experience)/i)?.[1] ??
+              (activeSubscription ? "Certified Provider" : roleName || "Member")
+            }
+            location={
+              activeSubscription?.practiceLocation ||
+              publicProfile.detectedCountry ||
+              (publicProfile.username ? `@${publicProfile.username}` : null)
+            }
+            rating={(activeSubscription as any)?.averageRating ?? 5}
+            modesLabel={
+              activeSubscription
+                ? (activeSubscription as any).consultationModes?.length === 1
+                  ? (activeSubscription as any).consultationModes[0] === "ONLINE"
+                    ? "Online"
+                    : "In-Person"
+                  : "Online / In-Person"
+                : publicProfile.username
+                ? `@${publicProfile.username}`
+                : "Ambrosia"
+            }
+            roleLabel={
+              activeSubscription?.jobTitle ||
+              activeSubscription?.specialization ||
+              (roleList.length > 0 ? roleName : "Member")
+            }
+            isCertified={!!activeSubscription}
+            avatarUrl={avatarUri}
+            showBio
+            jobTitle={activeSubscription?.jobTitle}
+            bio={activeSubscription?.aboutUser || publicProfile.bio || undefined}
+            specialties={(activeSubscription as any)?.specialtiesList}
+            languages={(activeSubscription as any)?.languages}
+          />
+
+          {/* Stats Strip */}
+          <View
+            style={[
+              styles.statsRow,
+              elevation.elevation1,
+              { backgroundColor: "#031240", borderColor: "rgba(85, 158, 253, 0.55)", marginTop: 14 },
+            ]}
+          >
+            {[
+              {
+                value: (publicProfile.stats?.articles ?? 0) + (publicProfile.stats?.reels ?? 0),
+                label: "Posts",
+              },
+              { value: publicProfile.stats?.followers ?? 0, label: "Followers" },
+              { value: publicProfile.stats?.following ?? 0, label: "Following" },
+            ].map((s, i, arr) => (
+              <React.Fragment key={s.label}>
+                <View style={styles.statItem}>
+                  <Text style={[styles.statValue, { color: "#FFFFFF" }]} allowFontScaling={false}>
+                    {s.value}
+                  </Text>
+                  <Text style={[styles.statLabel, { color: "#B4C2D9" }]} allowFontScaling={false}>
+                    {s.label}
+                  </Text>
+                </View>
+                {i < arr.length - 1 && (
+                  <View style={[styles.statDivider, { backgroundColor: "rgba(85, 158, 253, 0.25)" }]} />
+                )}
+              </React.Fragment>
+            ))}
+          </View>
+
+          {/* Book an Appointment CTA */}
+          {!isOwnProfile && activeSubscription && (
+            <TouchableOpacity
+              style={{ marginTop: 14, borderRadius: 10, overflow: "hidden" }}
+              onPress={handleBook}
+              activeOpacity={0.85}
+              accessibilityRole="button"
+              accessibilityLabel="Book an Appointment"
+            >
+              <LinearGradient
+                colors={["#00E600", "#07501C"]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 0, y: 1 }}
+                style={{ paddingVertical: 13, alignItems: "center", justifyContent: "center" }}
+              >
+                <Text
+                  style={{ fontFamily: "Roboto_700Bold", fontSize: 15.5, fontWeight: "700", color: "#FFFFFF" }}
+                  allowFontScaling={false}
+                >
+                  Book an Appointment
+                </Text>
+              </LinearGradient>
+            </TouchableOpacity>
+          )}
+
+          {/* Action Buttons */}
+          {!isOwnProfile && (
+            <View style={[styles.heroActions, { marginTop: 12 }]}>
+              {publicProfile.isFollowing ? (
+                <SecondaryButton
+                  label={followPending ? "..." : "Following"}
+                  icon={<Ionicons name="checkmark-outline" size={16} color={C.textPrimary} />}
+                  onPress={handleToggleFollow}
+                  disabled={followPending}
+                  style={styles.heroBtn}
+                />
+              ) : (
+                <PrimaryButton
+                  label={followPending ? "..." : "Follow"}
+                  icon={<Ionicons name="person-add-outline" size={16} color="#FFFFFF" />}
+                  onPress={handleToggleFollow}
+                  disabled={followPending}
+                  style={styles.heroBtn}
+                />
+              )}
+              <IconButton
+                icon={<Ionicons name="share-social-outline" size={18} color={C.iconPrimary} />}
+                onPress={handleShareProfile}
+                accessibilityLabel="Share profile"
+              />
+            </View>
+          )}
+
+          {/* Circles */}
+          {userCircles && userCircles.length > 0 && (
+            <View style={{ marginTop: 18 }}>
+              <Text
+                style={{
+                  fontFamily: "Roboto_700Bold",
+                  fontSize: 15,
+                  fontWeight: "700",
+                  color: "#FFFFFF",
+                  marginBottom: 8,
+                }}
+                allowFontScaling={false}
+              >
+                Circles ({userCircles.length})
+              </Text>
+              <View style={{ gap: 8 }}>
+                {userCircles.map((circle: any) => (
+                  <TouchableOpacity
+                    key={circle._id}
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      backgroundColor: "#031240",
+                      borderWidth: 1,
+                      borderColor: "rgba(85, 158, 253, 0.65)",
+                      borderRadius: 10,
+                      paddingHorizontal: 14,
+                      paddingVertical: 11,
+                    }}
+                    onPress={() =>
+                      router.push({
+                        pathname: "/(tabs)/circle-detail",
+                        params: { circleId: circle._id },
+                      } as any)
+                    }
+                    activeOpacity={0.85}
+                  >
+                    <View style={{ flex: 1, paddingRight: 10 }}>
+                      <Text
+                        style={{ fontFamily: "Roboto_700Bold", fontSize: 13.5, fontWeight: "700", color: "#FFFFFF" }}
+                        numberOfLines={1}
+                        allowFontScaling={false}
+                      >
+                        {circle.name}
+                      </Text>
+                      <Text
+                        style={{ fontFamily: "Roboto_400Regular", fontSize: 11, color: "#93C5FD", marginTop: 2 }}
+                        numberOfLines={1}
+                        allowFontScaling={false}
+                      >
+                        {circle.category || "Community"} · {circle.currentMembers ?? 1} members
+                      </Text>
+                    </View>
+                    <Ionicons name="arrow-forward" size={18} color="#559EFD" />
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </View>
+          )}
+        </View>
+
+        {/* TABS */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={[styles.tabBar, { borderTopColor: C.borderSubtle, borderBottomColor: C.borderSubtle }]}
+          contentContainerStyle={styles.tabBarContent}
+        >
+          {visibleTabs.map((tab) => {
+            const active = activeTab === tab.key;
+            return (
+              <Pressable
+                key={tab.key}
+                onPress={() => setActiveTab(tab.key)}
+                accessibilityRole="tab"
+                accessibilityLabel={tab.label}
+                accessibilityState={{ selected: active }}
+                style={[styles.tabItem, active && [styles.tabItemActive, { borderBottomColor: C.actionPrimary }]]}
+              >
+                <Ionicons
+                  name={active ? tab.activeIcon : tab.icon}
+                  size={20}
+                  color={active ? C.iconAccent : C.iconDisabled}
+                />
+                <Text
+                  style={[
+                    styles.tabLabel,
+                    { color: C.iconDisabled },
+                    active && [styles.tabLabelActive, { color: C.iconAccent }],
+                  ]}
+                  allowFontScaling={false}
+                >
+                  {tab.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+
+        <View style={styles.tabContent}>{renderTabContent()}</View>
+      </ScrollView>
+    </AppBackground>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1 },
+  scroll: { flex: 1 },
+  scrollContent: { paddingBottom: 100 },
+  centered: { flex: 1, justifyContent: "center", alignItems: "center" },
+  mutedText: { ...typeScale.bodyMD, color: Colors.textMuted },
+  statsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: Colors.bgSurface,
+    borderRadius: radius.radiusLG,
+    borderWidth: 1,
+    borderColor: Colors.borderSubtle,
+    paddingVertical: spacing.space3,
+    paddingHorizontal: spacing.space5,
+    marginBottom: spacing.space4,
+    width: "100%",
+  },
+  statItem: { flex: 1, alignItems: "center", gap: 2 },
+  statValue: { ...typeScale.headingSM, color: Colors.textPrimary },
+  statLabel: { ...typeScale.caption, color: Colors.textMuted },
+  statDivider: { width: 1, height: 28, backgroundColor: Colors.borderSubtle },
+  heroActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.space2,
+    width: "100%",
+  },
+  heroBtn: { flex: 1 },
+  tabBar: {
+    borderTopWidth: 1,
+    borderTopColor: Colors.borderSubtle,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.borderSubtle,
+  },
+  tabBarContent: { paddingHorizontal: spacing.space2 },
+  tabItem: {
+    alignItems: "center",
+    paddingHorizontal: spacing.space4,
+    paddingVertical: spacing.space3,
+    borderBottomWidth: 2,
+    borderBottomColor: "transparent",
+    gap: 3,
+  },
+  tabItemActive: { borderBottomColor: Colors.actionPrimary },
+  tabLabel: { ...typeScale.labelSM, color: Colors.iconDisabled },
+  tabLabelActive: { color: Colors.iconAccent },
+  tabContent: { minHeight: 200, paddingTop: spacing.space3 },
+  listGap: {
+    paddingHorizontal: spacing.screenPaddingH,
+    gap: spacing.space3,
+    paddingBottom: spacing.space4,
+  },
+  emptyPad: { paddingVertical: spacing.space8 },
+  postCard: {
+    flexDirection: "row",
+    gap: spacing.space3,
+    backgroundColor: Colors.bgSurface,
+    borderRadius: radius.radiusMD,
+    borderWidth: 1,
+    borderColor: Colors.borderSubtle,
+    padding: spacing.space3,
+  },
+  postThumb: { width: 72, height: 72, borderRadius: radius.radiusSM, flexShrink: 0 },
+  postThumbPlaceholder: {
+    backgroundColor: Colors.bgElevated,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  postInfo: { flex: 1, gap: 4 },
+  postTitleRow: { flexDirection: "row", alignItems: "flex-start", gap: spacing.space2 },
+  postTitle: { ...typeScale.headingSM, fontSize: 14, color: Colors.textPrimary, flex: 1 },
+  tagRow: { flexDirection: "row", gap: 6 },
+  tagChip: {
+    backgroundColor: Colors.statusInfoBg,
+    borderRadius: radius.radiusXS,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+  },
+  tagChipText: { fontSize: 10, color: Colors.statusInfo, fontWeight: "600" as const },
+  postMeta: { flexDirection: "row", alignItems: "center", gap: 4 },
+  postMetaText: { ...typeScale.caption, color: Colors.textDisabled },
+  interestsWrap: {
+    paddingHorizontal: spacing.screenPaddingH,
+    paddingVertical: spacing.space4,
+    gap: spacing.space4,
+  },
+  sectionLabel: {
+    ...typeScale.overline,
+    color: Colors.textMuted,
+    marginBottom: spacing.space3,
+    letterSpacing: 1,
+  },
+  chipsRow: { flexDirection: "row", flexWrap: "wrap", gap: spacing.space2, alignItems: "center" },
+  chip: {
+    backgroundColor: Colors.bgPrimarySubtle,
+    borderWidth: 1,
+    borderColor: Colors.borderFilled,
+    borderRadius: radius.radiusFull,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  chipText: { ...typeScale.caption, fontWeight: "600" as const, color: Colors.actionPrimary },
+  followRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.space3,
+    paddingVertical: spacing.space3,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.borderSubtle,
+  },
+  followAvatar: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.radiusFull,
+    backgroundColor: Colors.bgElevated,
+    borderWidth: 1,
+    borderColor: Colors.borderSubtle,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+    flexShrink: 0,
+  },
+  followAvatarImg: { width: 44, height: 44, borderRadius: radius.radiusFull },
+  followInfo: { flex: 1, gap: 2 },
+  followName: { ...typeScale.headingSM, fontSize: 14, color: Colors.textPrimary },
+  followUsername: { ...typeScale.bodySM, color: Colors.textMuted },
+  followTime: { ...typeScale.caption, color: Colors.textDisabled },
+});

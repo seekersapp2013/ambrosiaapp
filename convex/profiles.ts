@@ -3,12 +3,69 @@ import { mutation, query } from "./_generated/server";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { getUserActiveRoles } from "./moderationHelpers";
 
+const RESERVED_USERNAMES = new Set([
+  "profile",
+  "booking",
+  "for-you",
+  "learn",
+  "circle",
+  "wallet",
+  "auth",
+  "admin",
+  "onboarding",
+  "signin",
+  "splash",
+  "splashcreen",
+  "splashscreen",
+  "notification",
+  "leaderboard",
+  "article-viewer",
+  "reel-viewer",
+  "pulse-viewer",
+  "home",
+  "pulse",
+  "api",
+  "app",
+  "www",
+  "support",
+  "help",
+  "settings",
+  "toasts",
+  "errorboundary",
+]);
+
+function normalizeUsername(raw: string): string {
+  return raw.replace(/^@/, "").toLowerCase().trim();
+}
+
+function validateUsernameFormat(normalized: string): string | null {
+  if (!normalized || normalized.length < 3) {
+    return "Username must be at least 3 characters";
+  }
+  if (normalized.length > 30) {
+    return "Username must be 30 characters or less";
+  }
+  if (!/^[a-z0-9_]+$/.test(normalized)) {
+    return "Only lowercase letters, numbers, and underscores are allowed";
+  }
+  if (RESERVED_USERNAMES.has(normalized)) {
+    return "This username is reserved";
+  }
+  return null;
+}
+
 // Check if username is available (also checks signupPending for in-flight registrations)
 export const checkUsernameAvailability = query({
-  args: { username: v.string() },
+  args: {
+    username: v.string(),
+    excludeSelf: v.optional(v.boolean()),
+  },
   handler: async (ctx, args) => {
-    const normalized = args.username.toLowerCase().trim();
-    if (!normalized) return { available: false };
+    const normalized = normalizeUsername(args.username);
+    const formatError = validateUsernameFormat(normalized);
+    if (formatError) {
+      return { available: false, reason: formatError };
+    }
 
     // Check profiles table
     const existingProfile = await ctx.db
@@ -16,7 +73,15 @@ export const checkUsernameAvailability = query({
       .withIndex("by_username", (q) => q.eq("username", normalized))
       .first();
 
-    if (existingProfile) return { available: false };
+    if (existingProfile) {
+      if (args.excludeSelf) {
+        const currentUserId = await getAuthUserId(ctx);
+        if (currentUserId && existingProfile.userId === currentUserId) {
+          return { available: true, isCurrent: true };
+        }
+      }
+      return { available: false, reason: "taken" };
+    }
 
     // Also check signupPending so in-flight registrations block the username
     const pendingWithUsername = await ctx.db
@@ -24,7 +89,11 @@ export const checkUsernameAvailability = query({
       .collect()
       .then((rows) => rows.find((r) => r.username?.toLowerCase() === normalized));
 
-    return { available: !pendingWithUsername };
+    if (pendingWithUsername) {
+      return { available: false, reason: "taken" };
+    }
+
+    return { available: true };
   },
 });
 
@@ -209,9 +278,12 @@ async function createOrUpdateMultiCurrencyWallet(
 export const getProfileByUsername = query({
   args: { username: v.string() },
   handler: async (ctx, args) => {
+    const normalized = normalizeUsername(args.username);
+    if (!normalized) return null;
+
     const profile = await ctx.db
       .query("profiles")
-      .withIndex("by_username", (q) => q.eq("username", args.username))
+      .withIndex("by_username", (q) => q.eq("username", normalized))
       .first();
 
     if (!profile) return null;
@@ -835,13 +907,14 @@ export const createProfilesForExistingUsers = mutation({
   },
 });
 
-// Update profile fields (name, bio, interests, avatar storage ID)
+// Update profile fields (name, bio, interests, avatar storage ID, username)
 export const updateProfile = mutation({
   args: {
     name: v.optional(v.string()),
     bio: v.optional(v.string()),
     interests: v.optional(v.array(v.string())),
     avatar: v.optional(v.string()),
+    username: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
@@ -860,8 +933,36 @@ export const updateProfile = mutation({
     if (args.interests !== undefined) updateData.interests = args.interests;
     if (args.avatar !== undefined) updateData.avatar = args.avatar;
 
+    if (args.username !== undefined) {
+      const normalized = normalizeUsername(args.username);
+      const formatError = validateUsernameFormat(normalized);
+      if (formatError) {
+        throw new Error(formatError);
+      }
+
+      const existingProfile = await ctx.db
+        .query("profiles")
+        .withIndex("by_username", (q) => q.eq("username", normalized))
+        .first();
+
+      if (existingProfile && existingProfile.userId !== userId) {
+        throw new Error("Username is already taken");
+      }
+
+      const pendingWithUsername = await ctx.db
+        .query("signupPending")
+        .collect()
+        .then((rows) => rows.find((r) => r.username?.toLowerCase() === normalized));
+
+      if (pendingWithUsername) {
+        throw new Error("Username is already taken");
+      }
+
+      updateData.username = normalized;
+    }
+
     await ctx.db.patch(profile._id, updateData as any);
-    return { success: true };
+    return { success: true, username: (updateData.username as string | undefined) ?? profile.username };
   },
 });
 

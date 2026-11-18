@@ -1630,6 +1630,8 @@ export default defineSchema({
     fraudDetectionMethod: v.optional(
       v.union(v.literal("rule"), v.literal("ai"))
     ),
+    providerReply: v.optional(v.string()),
+    providerReplyAt: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.optional(v.number()),
   })

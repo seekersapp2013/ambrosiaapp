@@ -32,6 +32,9 @@ import { BottomSheet } from "@/components/ui/BottomSheet";
 import { SectionDivider } from "@/components/ui/Badge";
 import { KYCProgressCard } from "@/components/ui/KYCProgressCard";
 import { SignatureProviderCard } from "@/components/booking/SignatureProviderCard";
+import { ProviderProfileView } from "@/components/provider/ProviderProfileView";
+import { ReviewSummary } from "@/components/tier/ReviewSummary";
+import { ReviewCard } from "@/components/tier/ReviewCard";
 import { LinearGradient } from "expo-linear-gradient";
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
@@ -52,7 +55,7 @@ type ProfileData = {
   stats?: { articles: number; reels: number; followers: number; following: number } | null;
 };
 
-type ProfileTab = "posts" | "bookmarks" | "interests" | "followers" | "following";
+type ProfileTab = "reviews" | "posts" | "bookmarks" | "interests" | "followers" | "following";
 
 const INTEREST_OPTIONS = [
   "Health & Wellness", "Fitness", "Nutrition", "Mental Health",
@@ -61,6 +64,7 @@ const INTEREST_OPTIONS = [
 ];
 
 const TABS: { key: ProfileTab; icon: keyof typeof Ionicons.glyphMap; activeIcon: keyof typeof Ionicons.glyphMap; label: string }[] = [
+  { key: "reviews",    icon: "star-outline",       activeIcon: "star",        label: "Reviews" },
   { key: "posts",      icon: "grid-outline",       activeIcon: "grid",        label: "Posts" },
   { key: "bookmarks",  icon: "bookmark-outline",   activeIcon: "bookmark",    label: "Saved" },
   { key: "interests",  icon: "heart-outline",      activeIcon: "heart",       label: "Topics" },
@@ -411,6 +415,19 @@ export default function ProfileTab() {
     api.circles.getCirclesByUserId,
     viewedUserId ? { userId: viewedUserId } : "skip"
   );
+  const myReviews = useQuery(
+    api.providerReviews.getProviderReviews,
+    isOwnProfile && currentUser?._id && mySubscription
+      ? { providerId: currentUser._id, limit: 50 }
+      : "skip"
+  );
+  const myReviewSummary = useQuery(
+    api.providerReviews.getProviderReviewSummary,
+    isOwnProfile && currentUser?._id && mySubscription
+      ? { providerId: currentUser._id }
+      : "skip"
+  );
+  const replyToReview = useMutation(api.providerReviews.replyToReview);
 
   const handleToggleFollow = async () => {
     if (followPending || !paramUserId) return;
@@ -435,6 +452,7 @@ export default function ProfileTab() {
   const [isEditing, setIsEditing] = useState(false);
   const [showInterestsExpanded, setShowInterestsExpanded] = useState(false);
   const [displayName, setDisplayName] = useState("");
+  const [usernameInput, setUsernameInput] = useState("");
   const [bio, setBio] = useState("");
   const [interests, setInterests] = useState<string[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -443,9 +461,17 @@ export default function ProfileTab() {
   const [showPinSheet, setShowPinSheet] = useState(false);
   const [showSignOutSheet, setShowSignOutSheet] = useState(false);
 
+  const usernameCheck = useQuery(
+    api.profiles.checkUsernameAvailability,
+    isOwnProfile && isEditing && usernameInput.length >= 3
+      ? { username: usernameInput, excludeSelf: true }
+      : "skip"
+  );
+
   React.useEffect(() => {
     if (isOwnProfile && profile) {
       setDisplayName(profile.name || "");
+      setUsernameInput(profile.username || "");
       setBio(profile.bio || "");
       setInterests(profile.interests || []);
     }
@@ -498,17 +524,39 @@ export default function ProfileTab() {
   };
 
   const handleSave = async () => {
+    const normalizedUsername = usernameInput.replace(/^@/, "").toLowerCase().trim();
+    if (normalizedUsername !== (profile?.username || "")) {
+      if (normalizedUsername.length < 3) {
+        Alert.alert("Invalid Username", "Username must be at least 3 characters.");
+        return;
+      }
+      if (!/^[a-z0-9_]+$/.test(normalizedUsername)) {
+        Alert.alert("Invalid Username", "Only lowercase letters, numbers, and underscores are allowed.");
+        return;
+      }
+      if (usernameCheck && usernameCheck.available === false) {
+        Alert.alert(
+          "Username Unavailable",
+          usernameCheck.reason === "taken"
+            ? "This username is already taken. Please choose another."
+            : usernameCheck.reason || "This username is unavailable."
+        );
+        return;
+      }
+    }
+
     setIsLoading(true);
     try {
       await updateProfile({
         name: displayName || undefined,
         bio: bio || undefined,
         interests: interests.length > 0 ? interests : undefined,
+        username: normalizedUsername !== (profile?.username || "") ? normalizedUsername : undefined,
       });
       Alert.alert("Success", "Profile updated successfully");
       setIsEditing(false);
-    } catch {
-      Alert.alert("Error", "Failed to update profile");
+    } catch (err: any) {
+      Alert.alert("Error", err?.message || "Failed to update profile");
     } finally {
       setIsLoading(false);
     }
@@ -517,6 +565,7 @@ export default function ProfileTab() {
   const handleCancel = () => {
     if (profile) {
       setDisplayName(profile.name || "");
+      setUsernameInput(profile.username || "");
       setBio(profile.bio || "");
       setInterests(profile.interests || []);
     }
@@ -588,6 +637,16 @@ export default function ProfileTab() {
     ]);
   };
 
+  if (!isOwnProfile && paramUserId) {
+    return (
+      <ProviderProfileView
+        userId={paramUserId as Id<"users">}
+        feedLabel="PROVIDER"
+        onBack={() => router.back()}
+      />
+    );
+  }
+
   const activeProfile = (isOwnProfile ? profile : publicProfile) as any;
   const isProfileLoading = isOwnProfile ? profile === undefined : publicProfile === undefined;
 
@@ -608,7 +667,46 @@ export default function ProfileTab() {
   const avatarUri = isOwnProfile ? profilePictureUrl : (publicProfile?.avatar || null);
   const activeSubscription = isOwnProfile ? mySubscription : publicProfile?.subscriber;
   const activeRoles = isOwnProfile ? myRoles : (publicProfile?.roles || []);
-  const visibleTabs = isOwnProfile ? TABS : TABS.filter((t) => t.key !== "bookmarks");
+  const visibleTabs = TABS.filter((t) => {
+    if (t.key === "reviews") return !!activeSubscription;
+    if (t.key === "bookmarks") return isOwnProfile;
+    return true;
+  });
+
+  const renderReviews = () => {
+    if (myReviews === undefined || myReviewSummary === undefined) {
+      return <ActivityIndicator color={C.actionPrimary} style={{ marginTop: 32 }} />;
+    }
+    const providerDisplayName = activeProfile?.name || activeProfile?.username || "Provider";
+    return (
+      <View style={styles.listGap}>
+        {myReviewSummary.totalReviews > 0 && <ReviewSummary summary={myReviewSummary} />}
+        {myReviews.length === 0 ? (
+          <EmptyStateCard
+            icon="star-outline"
+            title="No reviews yet"
+            subtitle="Reviews from patients who booked an appointment with you will appear here."
+            style={styles.emptyPad}
+          />
+        ) : (
+          myReviews.map((review: any) => (
+            <ReviewCard
+              key={review._id}
+              review={review}
+              providerName={providerDisplayName}
+              canReply={isOwnProfile}
+              onSubmitReply={async (reviewId, replyText) => {
+                await replyToReview({
+                  reviewId: reviewId as Id<"providerReviews">,
+                  reply: replyText,
+                });
+              }}
+            />
+          ))
+        )}
+      </View>
+    );
+  };
 
   // ── Tab renderers ─────────────────────────────────────────────────────────
   const renderPosts = () => {
@@ -882,6 +980,7 @@ export default function ProfileTab() {
 
   const renderTabContent = () => {
     switch (activeTab) {
+      case "reviews":   return renderReviews();
       case "posts":     return renderPosts();
       case "bookmarks": return isOwnProfile ? renderBookmarks() : renderPosts();
       case "interests": return renderInterests();
@@ -1157,6 +1256,60 @@ export default function ProfileTab() {
         {/* KYC PROGRESS & TIER STATUS (Providers only & own profile) */}
         {isOwnProfile && !!mySubscription && <KYCProgressCard profileData={profile} isProvider={true} />}
 
+        {/* PUBLIC PROVIDER LINK / USERNAME CARD */}
+        {isOwnProfile && !isEditing && (
+          <View
+            style={{
+              marginHorizontal: 18,
+              marginBottom: 14,
+              backgroundColor: "#031240",
+              borderWidth: 1,
+              borderColor: "rgba(85, 158, 253, 0.55)",
+              borderRadius: 12,
+              padding: 14,
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 10,
+            }}
+          >
+            <View style={{ flex: 1 }}>
+              <Text
+                style={{ fontFamily: "Roboto_700Bold", fontSize: 12, color: "#93C5FD", marginBottom: 2 }}
+                allowFontScaling={false}
+              >
+                Your Public Profile Link
+              </Text>
+              <Text
+                style={{ fontFamily: "Roboto_500Medium", fontSize: 13.5, color: "#FFFFFF" }}
+                numberOfLines={1}
+                allowFontScaling={false}
+              >
+                https://app.ambrosia.africa/{profile?.username || "choose-username"}
+              </Text>
+            </View>
+            <TouchableOpacity
+              onPress={() => setIsEditing(true)}
+              style={{
+                backgroundColor: "#0B3B8F",
+                paddingHorizontal: 12,
+                paddingVertical: 7,
+                borderRadius: 8,
+                borderWidth: 1,
+                borderColor: "rgba(85, 158, 253, 0.55)",
+              }}
+              activeOpacity={0.85}
+            >
+              <Text
+                style={{ fontFamily: "Roboto_700Bold", fontSize: 12, color: "#FFFFFF" }}
+                allowFontScaling={false}
+              >
+                {profile?.username ? "Change" : "Set Username"}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
         <SectionDivider />
 
         {/* EDIT FORM */}
@@ -1170,6 +1323,41 @@ export default function ProfileTab() {
               placeholder="Your display name"
               accessibilityLabel="Display name"
             />
+            <AppInput
+              label="Provider Username"
+              value={usernameInput}
+              onChangeText={(t) => setUsernameInput(t.replace(/^@/, "").toLowerCase().replace(/[^a-z0-9_]/g, ""))}
+              placeholder="e.g. dr_jude_odi"
+              autoCapitalize="none"
+              autoCorrect={false}
+              accessibilityLabel="Provider username"
+            />
+            <View style={{ marginTop: -8, marginBottom: 12, paddingHorizontal: 2 }}>
+              <Text style={{ fontSize: 12, color: "#93C5FD" }} allowFontScaling={false}>
+                Public URL: https://app.ambrosia.africa/{usernameInput || "username"}
+              </Text>
+              {usernameInput.length > 0 && usernameInput.length < 3 ? (
+                <Text style={{ fontSize: 12, color: "#EF4444", marginTop: 3 }} allowFontScaling={false}>
+                  Username must be at least 3 characters
+                </Text>
+              ) : usernameInput.length >= 3 && usernameCheck ? (
+                usernameCheck.isCurrent ? (
+                  <Text style={{ fontSize: 12, color: "#9CA3AF", marginTop: 3 }} allowFontScaling={false}>
+                    Your current username
+                  </Text>
+                ) : usernameCheck.available ? (
+                  <Text style={{ fontSize: 12, color: "#00E600", marginTop: 3 }} allowFontScaling={false}>
+                    Username is available
+                  </Text>
+                ) : (
+                  <Text style={{ fontSize: 12, color: "#EF4444", marginTop: 3 }} allowFontScaling={false}>
+                    {usernameCheck.reason === "taken"
+                      ? "Username is already taken"
+                      : usernameCheck.reason || "Username is unavailable"}
+                  </Text>
+                )
+              ) : null}
+            </View>
             <TextareaInput
               label="Bio"
               value={bio}

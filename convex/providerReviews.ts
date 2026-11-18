@@ -257,3 +257,42 @@ export const deleteReview = mutation({
     return { success: true };
   },
 });
+
+/**
+ * Provider replies to a patient review on their profile
+ */
+export const replyToReview = mutation({
+  args: {
+    reviewId: v.id("providerReviews"),
+    reply: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) {
+      throw new Error("Not authenticated");
+    }
+
+    const review = await ctx.db.get(args.reviewId);
+    if (!review) {
+      throw new Error("Review not found");
+    }
+
+    if (review.providerId !== userId) {
+      throw new Error("Only the reviewed provider can reply to this review");
+    }
+
+    const trimmed = args.reply.trim();
+    if (!trimmed) {
+      throw new Error("Reply cannot be empty");
+    }
+
+    const now = Date.now();
+    await ctx.db.patch(args.reviewId, {
+      providerReply: trimmed,
+      providerReplyAt: now,
+      updatedAt: now,
+    });
+
+    return { success: true, providerReply: trimmed, providerReplyAt: now };
+  },
+});

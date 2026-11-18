@@ -91,11 +91,11 @@ export function ReviewSummary({ summary }: ReviewSummaryProps) {
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: "#16182B",
+    backgroundColor: "#031240",
     padding: spacing.md,
     borderRadius: radius.md,
     borderWidth: 1,
-    borderColor: "#262945",
+    borderColor: "rgba(85, 158, 253, 0.45)",
     marginBottom: spacing.md,
   },
   mainScoreBox: {
