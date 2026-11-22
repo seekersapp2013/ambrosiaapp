@@ -258,12 +258,14 @@ export const getCircleById = query({
 
     // Resolve consultation triggering content (Ask feature)
     let consultationContent: {
-      type: "article" | "reel" | "course";
+      type: "article" | "reel" | "course" | "provider";
       id: string;
       title: string;
+      subtitle?: string | null;
+      username?: string | null;
       coverImage: string | null;
     } | null = null;
-    if (circle.isConsultationCircle && circle.consultationContentId) {
+    if (circle.isConsultationCircle && (circle.consultationContentId || circle.consultationContentType === "provider")) {
       try {
         const cType = circle.consultationContentType || "article";
         if (cType === "article") {
@@ -303,6 +305,30 @@ export const getCircleById = query({
               type: "course",
               id: doc._id,
               title: doc.title || "Course",
+              coverImage: img,
+            };
+          }
+        } else if (cType === "provider") {
+          const providerUserId = (circle.consultationContentId || circle.consultationExpertId) as Id<"users"> | undefined;
+          if (providerUserId) {
+            const providerProfile = await ctx.db
+              .query("profiles")
+              .withIndex("by_userId", (q) => q.eq("userId", providerUserId))
+              .first();
+            const providerSub = await ctx.db
+              .query("bookingSubscribers")
+              .withIndex("by_user", (q) => q.eq("userId", providerUserId))
+              .first();
+            const rawAvatar = providerProfile?.avatar;
+            const img = rawAvatar
+              ? (rawAvatar.startsWith("http") ? rawAvatar : await ctx.storage.getUrl(rawAvatar).catch(() => null))
+              : null;
+            consultationContent = {
+              type: "provider",
+              id: String(providerUserId),
+              title: providerProfile?.name || providerProfile?.username || "Provider Profile",
+              subtitle: providerSub?.specialization || providerSub?.jobTitle || (providerProfile?.username ? `@${providerProfile.username}` : null),
+              username: providerProfile?.username ?? null,
               coverImage: img,
             };
           }
@@ -608,12 +634,12 @@ export const getMyCircles = query({
         const circle = await ctx.db.get(membership.circleId);
         if (!circle) return null;
 
-        // Always show consultation and referral circles to their members
-        // (even if isActive is false, e.g. pending payment). For regular
-        // circles, only show active ones (moderation approved & not deleted).
-        const isSpecialCircle =
-          circle.isConsultationCircle === true ||
-          circle.isReferralCircle === true;
+        // Consultations live in their own dedicated Consultations screen (not My Circles)
+        if (circle.isConsultationCircle === true) return null;
+
+        // Always show referral circles to their members. For regular circles,
+        // only show active ones (moderation approved & not deleted).
+        const isSpecialCircle = circle.isReferralCircle === true;
         if (!circle.isActive && !isSpecialCircle) return null;
 
         // Hide sub-circles from the top-level "My Circles" list
@@ -759,9 +785,10 @@ export const searchMyCircles = query({
         const circle = await ctx.db.get(membership.circleId);
         if (!circle) return null;
 
-        const isSpecialCircle =
-          circle.isConsultationCircle === true ||
-          circle.isReferralCircle === true;
+        // Exclude private consultation circles from public user circle lists
+        if (circle.isConsultationCircle === true) return null;
+
+        const isSpecialCircle = circle.isReferralCircle === true;
         if (!circle.isActive && !isSpecialCircle) return null;
 
         if (circle.parentCircleId) return null;

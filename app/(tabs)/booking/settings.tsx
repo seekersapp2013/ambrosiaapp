@@ -8,7 +8,7 @@
  *                   (BookingSettingsForm)
  */
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   View,
   Text,
@@ -16,10 +16,13 @@ import {
   StyleSheet,
   ScrollView,
   ActivityIndicator,
+  Switch,
+  TextInput,
+  Alert,
 } from "react-native";
-import { useRouter } from "expo-router";
+import { useRouter, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import { useQuery } from "convex/react";
+import { useQuery, useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Colors } from "@/tokens/colors";
 import { typeScale } from "@/tokens/typography";
@@ -32,25 +35,78 @@ import { BookingSettingsForm } from "@/components/booking/BookingSettingsForm";
 import { DynamicKYCForm } from "@/components/ui/DynamicKYCForm";
 import { PrimaryButton } from "@/components/ui/Button";
 import { useKYCConfig } from "@/hooks/useKYCConfig";
-import { useMutation } from "convex/react";
 
-type TabKey = "profile" | "bookings";
+type TabKey = "profile" | "bookings" | "ask";
 
 const TABS: { key: TabKey; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
-  { key: "profile",  label: "Profile",          icon: "person-circle-outline" },
-  { key: "bookings", label: "Booking Settings",  icon: "calendar-outline" },
+  { key: "profile",  label: "Profile",  icon: "person-circle-outline" },
+  { key: "bookings", label: "Bookings", icon: "calendar-outline" },
+  { key: "ask",      label: "Ask & Chat", icon: "chatbubbles-outline" },
 ];
 
 export default function ProviderSettingsScreen() {
   const router       = useRouter();
+  const { tab: initialTab } = useLocalSearchParams<{ tab?: string }>();
   const subscription = useQuery(api.bookingSubscribers.getMySubscription);
   const isProvider   = !!subscription?.isActive;
 
   const { config: providerConfig, loading: loadingConfig } = useKYCConfig('provider');
   const updateSubscriber = useMutation(api.bookingSubscribers.updateSubscriber);
+  const updateConsultationFee = useMutation(api.consultations.updateConsultationFee);
 
-  const [activeTab,   setActiveTab]   = useState<TabKey>("profile");
+  const [activeTab,   setActiveTab]   = useState<TabKey>(
+    initialTab === "ask" ? "ask" : initialTab === "bookings" ? "bookings" : "profile"
+  );
   const [savedBanner, setSavedBanner] = useState(false);
+
+  // Ask & Chat Settings state
+  const [askEnabled, setAskEnabled] = useState(true);
+  const [chatFeeEnabled, setChatFeeEnabled] = useState(false);
+  const [chatFeeAmount, setChatFeeAmount] = useState("");
+  const [savingAsk, setSavingAsk] = useState(false);
+
+  useEffect(() => {
+    if (initialTab === "ask" || initialTab === "bookings" || initialTab === "profile") {
+      setActiveTab(initialTab);
+    }
+  }, [initialTab]);
+
+  useEffect(() => {
+    if (subscription) {
+      setAskEnabled((subscription as any).askEnabled !== false);
+      setChatFeeEnabled(Boolean((subscription as any).consultationFeeEnabled));
+      const existingFee = (subscription as any).consultationFee;
+      setChatFeeAmount(existingFee !== undefined && existingFee !== null ? String(existingFee) : "");
+    }
+  }, [subscription]);
+
+  const providerCurrency =
+    (subscription as any)?.sessionCurrency ||
+    (subscription as any)?.consultationCurrency ||
+    "USD";
+
+  async function handleSaveAskSettings() {
+    const parsedFee = parseFloat(chatFeeAmount);
+    if (askEnabled && chatFeeEnabled && (isNaN(parsedFee) || parsedFee <= 0)) {
+      Alert.alert("Invalid Amount", "Please enter a valid one-time chat unlock fee greater than 0.");
+      return;
+    }
+
+    setSavingAsk(true);
+    try {
+      await updateConsultationFee({
+        askEnabled,
+        feeEnabled: askEnabled ? chatFeeEnabled : false,
+        fee: askEnabled && chatFeeEnabled ? parsedFee : undefined,
+        currency: providerCurrency,
+      });
+      showSaved();
+    } catch (err: any) {
+      Alert.alert("Error", err?.message ?? "Could not save Ask settings.");
+    } finally {
+      setSavingAsk(false);
+    }
+  }
 
   function showSaved() {
     setSavedBanner(true);
@@ -214,6 +270,104 @@ export default function ProviderSettingsScreen() {
             </>
           )}
 
+          {/* ── Ask & Chat settings tab ──────────────────────────── */}
+          {activeTab === "ask" && (
+            <>
+              <View style={styles.sectionIntro}>
+                <Ionicons name="chatbubbles-outline" size={20} color={Colors.actionPrimary} />
+                <View style={{ flex: 1, gap: 3 }}>
+                  <Text style={styles.sectionIntroTitle} allowFontScaling={false}>
+                    Ask & Consultation Chat
+                  </Text>
+                  <Text style={styles.sectionIntroSub} allowFontScaling={false}>
+                    Control whether users can Ask you questions on your profile, articles, and pulses, and set an optional one-time chat unlock fee.
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.askFormWrap}>
+                {/* Master Ask Toggle */}
+                <View style={styles.toggleRow}>
+                  <View style={{ flex: 1, gap: 3 }}>
+                    <Text style={styles.toggleTitle} allowFontScaling={false}>
+                      Enable Ask Feature
+                    </Text>
+                    <Text style={styles.toggleSub} allowFontScaling={false}>
+                      {askEnabled
+                        ? "Users can start consultation chats from your profile, articles, and pulses."
+                        : "Ask is turned off. Users cannot ask questions on your profile, articles, or pulses."}
+                    </Text>
+                  </View>
+                  <Switch
+                    value={askEnabled}
+                    onValueChange={setAskEnabled}
+                    trackColor={{ false: "rgba(255,255,255,0.15)", true: "#D60A1D" }}
+                    thumbColor="#FFFFFF"
+                    accessibilityLabel="Enable Ask feature"
+                  />
+                </View>
+
+                {/* One-time Chat Unlock Fee Toggle & Amount (only when Ask is enabled) */}
+                {askEnabled && (
+                  <>
+                    <View style={styles.toggleRow}>
+                      <View style={{ flex: 1, gap: 3 }}>
+                        <Text style={styles.toggleTitle} allowFontScaling={false}>
+                          Require One-Time Fee to Open Chat
+                        </Text>
+                        <Text style={styles.toggleSub} allowFontScaling={false}>
+                          Charge a one-time fee in your currency ({providerCurrency}) for first-time contacts. Subsequent asks with the same user are free.
+                        </Text>
+                      </View>
+                      <Switch
+                        value={chatFeeEnabled}
+                        onValueChange={setChatFeeEnabled}
+                        trackColor={{ false: "rgba(255,255,255,0.15)", true: "#D60A1D" }}
+                        thumbColor="#FFFFFF"
+                        accessibilityLabel="Require one-time fee to open chat"
+                      />
+                    </View>
+
+                    {chatFeeEnabled && (
+                      <View style={styles.feeInputBlock}>
+                        <Text style={styles.feeInputLabel} allowFontScaling={false}>
+                          One-Time Chat Unlock Fee ({providerCurrency})
+                        </Text>
+                        <View style={styles.feeInputRow}>
+                          <View style={styles.currencyBadge}>
+                            <Text style={styles.currencyBadgeText} allowFontScaling={false}>
+                              {providerCurrency}
+                            </Text>
+                          </View>
+                          <TextInput
+                            style={styles.feeTextInput}
+                            value={chatFeeAmount}
+                            onChangeText={setChatFeeAmount}
+                            keyboardType="decimal-pad"
+                            placeholder="0.00"
+                            placeholderTextColor="#6B7280"
+                            accessibilityLabel="One-time chat unlock fee amount"
+                          />
+                        </View>
+                        <Text style={styles.feeHelperText} allowFontScaling={false}>
+                          Anyone contacting you for the first time pays this amount once in {providerCurrency} before opening chat. Once paid, future asks occur without paying again.
+                        </Text>
+                      </View>
+                    )}
+                  </>
+                )}
+
+                <PrimaryButton
+                  label={savingAsk ? "Saving..." : "Save Ask Settings"}
+                  onPress={handleSaveAskSettings}
+                  disabled={savingAsk}
+                  style={{ marginTop: spacing.space2, width: "100%" }}
+                  accessibilityLabel="Save Ask Settings"
+                />
+              </View>
+            </>
+          )}
+
         </MobileCard>
       </ScrollView>
     </AppBackground>
@@ -325,5 +479,89 @@ const styles = StyleSheet.create({
     textAlign: "center",
     lineHeight: 22,
     maxWidth: 280,
+  },
+
+  // Ask & Chat Settings
+  askFormWrap: {
+    paddingHorizontal: spacing.space4,
+    paddingTop: spacing.space3,
+    paddingBottom: spacing.space6,
+    gap: spacing.space4,
+  },
+  toggleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.space3,
+    backgroundColor: Colors.bgElevated,
+    borderRadius: radius.radiusMD,
+    borderWidth: 1,
+    borderColor: Colors.borderSubtle,
+    padding: spacing.space4,
+  },
+  toggleTitle: {
+    ...typeScale.headingSM,
+    fontSize: 15,
+    fontWeight: "700",
+    color: Colors.textPrimary,
+  },
+  toggleSub: {
+    ...typeScale.bodySM,
+    fontSize: 12.5,
+    color: Colors.textMuted,
+    lineHeight: 18,
+  },
+  feeInputBlock: {
+    backgroundColor: Colors.bgElevated,
+    borderRadius: radius.radiusMD,
+    borderWidth: 1,
+    borderColor: Colors.borderSubtle,
+    padding: spacing.space4,
+    gap: spacing.space2,
+  },
+  feeInputLabel: {
+    ...typeScale.labelMD,
+    color: Colors.textPrimary,
+    fontWeight: "600",
+  },
+  feeInputRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.space2,
+    marginTop: 4,
+  },
+  currencyBadge: {
+    height: 48,
+    paddingHorizontal: 14,
+    borderRadius: radius.radiusMD,
+    backgroundColor: "#0B3B8F",
+    borderWidth: 1,
+    borderColor: "rgba(85, 158, 253, 0.6)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  currencyBadgeText: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#FFFFFF",
+  },
+  feeTextInput: {
+    flex: 1,
+    height: 48,
+    borderRadius: radius.radiusMD,
+    borderWidth: 1.5,
+    borderColor: "rgba(255,255,255,0.16)",
+    backgroundColor: "#E0E6ED",
+    paddingHorizontal: 14,
+    fontSize: 15,
+    fontWeight: "600",
+    color: "#001233",
+  },
+  feeHelperText: {
+    ...typeScale.caption,
+    fontSize: 12,
+    color: Colors.textMuted,
+    lineHeight: 17,
+    marginTop: 4,
   },
 });

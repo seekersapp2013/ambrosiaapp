@@ -277,6 +277,7 @@ export default function TabsLayout() {
           <Tabs.Screen name="circle-members"   options={{ href: null, headerShown: false }} />
           <Tabs.Screen name="circle-settings"  options={{ href: null, headerShown: false }} />
           <Tabs.Screen name="circle-events"    options={{ href: null, headerShown: false }} />
+          <Tabs.Screen name="consultations"    options={{ href: null, headerShown: false }} />
           {/* Learn sub-screens */}
           <Tabs.Screen name="create-course"           options={{ href: null, headerShown: false }} />
           <Tabs.Screen name="edit-course"             options={{ href: null, headerShown: false }} />

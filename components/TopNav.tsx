@@ -5,7 +5,7 @@
  * - Transparent background allowing the deep navy & health-pattern background to show through.
  * - Left: Ambrosia logo + "Welcome \n {firstName}" (or back chevron if navigating a sub-route).
  * - Center: Centered bold electric green (#00E600) uppercase screen label (e.g. FOR YOU, LEARN, CIRCLES, WALLET, BOOKING).
- * - Right: Unified PNG icons for theme toggle (light.png), notification bell (notification.png) with unread badge, and avatar (profile.png).
+ * - Right: Message icon (Consultations), notification bell (notification.png) with unread badge, and avatar (profile.png).
  */
 
 import React from "react";
@@ -23,8 +23,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { api } from "@/convex/_generated/api";
 import { AppLogo } from "@/components/AppLogo";
-import { useAppTheme } from "@/context/ThemeContext";
-import { useColors } from "@/hooks/useColors";
 import { useNavigationHistory } from "@/context/NavigationHistoryContext";
 
 // ─── Segment → human-readable label map ──────────────────────────────────────
@@ -50,6 +48,7 @@ const SEGMENT_LABELS: Record<string, string> = {
   "circle-members":         "CIRCLES",
   "circle-settings":        "CIRCLES",
   "circle-events":          "CIRCLES",
+  consultations:            "CONSULTATIONS",
   profile:                  "PROFILE",
   booking:                  "BOOKING",
   community:                "COMMUNITY",
@@ -83,7 +82,6 @@ const FEED_LOGO_WIDTH  = 80;
 const FEED_LOGO_HEIGHT = Math.round(FEED_LOGO_WIDTH * 0.62); // ≈ 50px
 
 // Feed-header PNG icons (provided by design guide).
-const IC_LIGHT = require("@/assets/images/light.png");
 const IC_NOTIFICATION = require("@/assets/images/notification.png");
 const IC_PROFILE = require("@/assets/images/profile.png");
 
@@ -92,6 +90,7 @@ interface TopNavProps {
   title?:             string;
   hideNotifications?: boolean;
   hideProfile?:       boolean;
+  hideMessages?:      boolean;
   trailing?:          React.ReactNode;
   variant?:           "default" | "feed";
   /** Centered electric green accent label (defaults to route title in uppercase). */
@@ -105,6 +104,7 @@ export function TopNav({
   title,
   hideNotifications = false,
   hideProfile       = false,
+  hideMessages      = false,
   trailing,
   feedLabel,
   showBackButton,
@@ -114,8 +114,6 @@ export function TopNav({
   const defaultLabel = useRouteTitle();
   const activeLabel  = (feedLabel || title || defaultLabel).toUpperCase();
   const history  = useNavigationHistory();
-  const { isDark, toggleTheme } = useAppTheme();
-  const C        = useColors();
   const insets   = useSafeAreaInsets();
 
   const unreadCount     = useQuery(api.notifications.getUnreadCount);
@@ -188,15 +186,20 @@ export function TopNav({
         {/* ── Trailing Slot (optional) ── */}
         {trailing}
 
-        {/* ── Right Slot: Theme Toggle (light.png) ── */}
-        <TouchableOpacity
-          onPress={toggleTheme}
-          style={styles.iconBtn}
-          accessibilityRole="button"
-          accessibilityLabel={isDark ? "Switch to light mode" : "Switch to dark mode"}
-        >
-          <Image source={IC_LIGHT} style={styles.pngIcon} resizeMode="contain" />
-        </TouchableOpacity>
+        {/* ── Right Slot: Consultations / Messages Icon ── */}
+        {!hideMessages && (
+          <TouchableOpacity
+            onPress={() => {
+              (router.push as any)("/(tabs)/consultations");
+            }}
+            style={styles.iconBtn}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel="Consultations"
+          >
+            <Ionicons name="chatbubble-ellipses-outline" size={22} color="#FFFFFF" />
+          </TouchableOpacity>
+        )}
 
         {/* ── Notification Bell (notification.png + badge) ── */}
         {!hideNotifications && (

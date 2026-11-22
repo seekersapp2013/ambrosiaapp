@@ -674,7 +674,7 @@ export default function CircleScreen() {
                   <MyCirclesRow
                     circle={item}
                     onPress={() => {
-                      if (item.isConsultationCircle || item.isReferralCircle) {
+                      if (item.isReferralCircle) {
                         router.push({
                           pathname: "/(tabs)/circle-chat",
                           params: { circleId: item._id },

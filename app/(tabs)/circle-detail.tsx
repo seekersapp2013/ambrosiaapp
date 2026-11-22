@@ -237,16 +237,8 @@ export default function CircleDetailScreen() {
   }, [circlePosts, isValidConvexId, rawCircle]);
 
   // ── Handlers ───────────────────────────────────────────────────────────────
-  const handleExploreCircle = () => {
-    router.push({
-      pathname: "/(tabs)/circle-chat",
-      params: { circleId: circle._id },
-    } as any);
-  };
-
   const handleJoinCircle = async () => {
     if (circle.isMember) {
-      handleExploreCircle();
       return;
     }
 
@@ -614,27 +606,8 @@ export default function CircleDetailScreen() {
                   )}
                 </View>
 
-                {/* ── Action Buttons: Explore Circle + Leave / Join Circle ── */}
+                {/* ── Action Buttons: Leave / Join Circle ── */}
                 <View style={styles.actionButtonsWrap}>
-                  {/* Explore Circle Button (Takes user to WhatsApp-like circle chat) */}
-                  <TouchableOpacity
-                    style={styles.exploreCircleBtnWrap}
-                    onPress={handleExploreCircle}
-                    activeOpacity={0.88}
-                    accessibilityRole="button"
-                    accessibilityLabel="Explore Circle"
-                  >
-                    <LinearGradient
-                      colors={["#4F8BF9", "#2B66D4", "#1E4CA6"]}
-                      start={{ x: 0.5, y: 0 }}
-                      end={{ x: 0.5, y: 1 }}
-                      style={styles.exploreCircleGradient}
-                    >
-                      <Ionicons name="chatbubbles" size={19} color="#FFFFFF" />
-                      <Text style={styles.exploreCircleBtnText}>Explore Circle</Text>
-                    </LinearGradient>
-                  </TouchableOpacity>
-
                   {/* If already a member: Leave Circle button; If not: Join Circle button */}
                   {circle.isMember ? (
                     <TouchableOpacity
@@ -1280,32 +1253,10 @@ const styles = StyleSheet.create({
     color: "#9CA3AF",
   },
 
-  // Action Buttons (Explore Circle + Join / Leave Circle)
+  // Action Buttons (Join / Leave Circle)
   actionButtonsWrap: {
     marginTop: 14,
     gap: 10,
-  },
-  exploreCircleBtnWrap: {
-    borderRadius: 14,
-    overflow: "hidden",
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.3,
-    shadowRadius: 6,
-    elevation: 4,
-  },
-  exploreCircleGradient: {
-    height: 48,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-  },
-  exploreCircleBtnText: {
-    fontSize: 15,
-    fontWeight: "700",
-    color: "#FFFFFF",
-    letterSpacing: 0.3,
   },
   joinBtnWrap: {
     borderRadius: 14,

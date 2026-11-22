@@ -11,7 +11,7 @@ import {
   Pressable,
   Alert,
 } from "react-native";
-import { useQuery, useMutation } from "convex/react";
+import { useQuery, useMutation, useConvexAuth } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
 import { useRouter } from "expo-router";
@@ -34,6 +34,8 @@ import { EmptyStateCard } from "@/components/ui/Card";
 import { SignatureProviderCard } from "@/components/booking/SignatureProviderCard";
 import { ReviewSummary } from "@/components/tier/ReviewSummary";
 import { ReviewCard } from "@/components/tier/ReviewCard";
+import { ConsultationPaymentSheet } from "@/components/ConsultationPaymentSheet";
+import { GuestAuthModal } from "@/components/GuestAuthModal";
 
 type PublicProfileTab = "reviews" | "posts" | "interests" | "followers" | "following";
 
@@ -77,11 +79,15 @@ export function ProviderProfileView({
   const C = useColors();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { isAuthenticated } = useConvexAuth();
 
   const currentUser = useQuery(api.users.viewer);
   const isOwnProfile = !!currentUser?._id && currentUser._id === userId;
 
   const publicProfile = useQuery(api.profiles.getProfileByUserId, { userId });
+  const expertConsultationInfo = useQuery(api.consultations.getExpertConsultationInfo, {
+    expertId: userId,
+  });
   const providerArticles = useQuery(api.articles.getArticlesByAuthor, { authorId: userId });
   const providerReels = useQuery(api.reels.getReelsByAuthor, { authorId: userId });
   const providerFollowers = useQuery(api.follows.getFollowers, { userId });
@@ -98,9 +104,22 @@ export function ProviderProfileView({
 
   const followUser = useMutation(api.follows.followUser);
   const replyToReview = useMutation(api.providerReviews.replyToReview);
+  const startConsultation = useMutation(api.consultations.startConsultation);
 
   const [activeTab, setActiveTab] = useState<PublicProfileTab>("posts");
   const [followPending, setFollowPending] = useState(false);
+  const [askLoading, setAskLoading] = useState(false);
+  const [showPayment, setShowPayment] = useState(false);
+  const [guestModalOpen, setGuestModalOpen] = useState(false);
+  const [consultationData, setConsultationData] = useState<{
+    circleId: string;
+    fee: number;
+    currency: string;
+    expertName: string;
+    specialization?: string | null;
+  } | null>(null);
+
+  const isAskEnabled = expertConsultationInfo?.askEnabled !== false;
 
   const handleBack = () => {
     if (onBack) {
@@ -166,6 +185,42 @@ export function ProviderProfileView({
       onBookPress();
     } else {
       router.push(`/(tabs)/booking/${userId}?startStep=mode` as any);
+    }
+  };
+
+  const handleAskProvider = async () => {
+    if (!isAuthenticated) {
+      setGuestModalOpen(true);
+      return;
+    }
+    if (askLoading) return;
+    setAskLoading(true);
+    try {
+      const result = await startConsultation({
+        expertId: userId,
+        contentType: "provider",
+        contentId: String(userId),
+      });
+
+      if (result.requiresPayment) {
+        setConsultationData({
+          circleId: result.circleId,
+          fee: result.fee ?? 0,
+          currency: result.currency ?? expertConsultationInfo?.currency ?? "USD",
+          expertName: providerDisplayName,
+          specialization: activeSubscription?.specialization ?? activeSubscription?.jobTitle ?? null,
+        });
+        setShowPayment(true);
+      } else {
+        router.push({
+          pathname: "/(tabs)/circle-chat",
+          params: { circleId: result.circleId },
+        } as any);
+      }
+    } catch (err: any) {
+      Alert.alert("Error", err?.message ?? "Could not start consultation.");
+    } finally {
+      setAskLoading(false);
     }
   };
 
@@ -560,6 +615,30 @@ export function ProviderProfileView({
                   style={styles.heroBtn}
                 />
               )}
+
+              {/* Ask Button — hidden if provider turned Ask off */}
+              {isAskEnabled && (
+                <TouchableOpacity
+                  style={styles.askBtn}
+                  onPress={handleAskProvider}
+                  disabled={askLoading}
+                  activeOpacity={0.85}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Ask ${providerDisplayName}`}
+                >
+                  {askLoading ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <>
+                      <Ionicons name="chatbubbles-outline" size={18} color="#FFFFFF" />
+                      <Text style={styles.askBtnText} allowFontScaling={false}>
+                        Ask
+                      </Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+              )}
+
               <IconButton
                 icon={<Ionicons name="share-social-outline" size={18} color={C.iconPrimary} />}
                 onPress={handleShareProfile}
@@ -670,6 +749,33 @@ export function ProviderProfileView({
 
         <View style={styles.tabContent}>{renderTabContent()}</View>
       </ScrollView>
+
+      {/* Guest Auth Prompt Modal */}
+      <GuestAuthModal
+        visible={guestModalOpen}
+        onClose={() => setGuestModalOpen(false)}
+        actionName="ask questions"
+      />
+
+      {/* Consultation Payment Sheet */}
+      {consultationData && (
+        <ConsultationPaymentSheet
+          visible={showPayment}
+          circleId={consultationData.circleId}
+          expertName={consultationData.expertName}
+          specialization={consultationData.specialization}
+          fee={consultationData.fee}
+          currency={consultationData.currency}
+          onClose={() => setShowPayment(false)}
+          onSuccess={(circleId) => {
+            setShowPayment(false);
+            router.push({
+              pathname: "/(tabs)/circle-chat",
+              params: { circleId },
+            } as any);
+          }}
+        />
+      )}
     </AppBackground>
   );
 }
@@ -703,6 +809,24 @@ const styles = StyleSheet.create({
     width: "100%",
   },
   heroBtn: { flex: 1 },
+  askBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    minHeight: 46,
+    paddingHorizontal: 18,
+    borderRadius: radius.radiusMD,
+    backgroundColor: "#0B3B8F",
+    borderWidth: 1,
+    borderColor: "rgba(85, 158, 253, 0.7)",
+  },
+  askBtnText: {
+    fontFamily: "Roboto_700Bold",
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#FFFFFF",
+  },
   tabBar: {
     borderTopWidth: 1,
     borderTopColor: Colors.borderSubtle,
