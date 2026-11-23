@@ -14,6 +14,20 @@ Convex agent skills for common tasks can be installed by running
 
 # Ambrosia Agent Instructions & Steering Guidelines
 
+## CRITICAL: Git Worktree & Main Repo Sync Rule (MANDATORY)
+
+When running inside a git worktree (e.g., `...\.gemini\antigravity\worktrees\app\<branch>`), the user's local dev server (`localhost:8081` / `npx convex dev`) runs from the **main repository checkout** (`C:\Users\PC\Documents\ambrosiaapp\app` on `main`).
+
+**Before reporting ANY coding/implementation task as complete, you MUST:**
+1. Run `git worktree list` and `git branch --show-current` to check whether you are in an isolated worktree.
+2. If you are in a worktree (not the main checkout):
+   - Check `git -C C:/Users/PC/Documents/ambrosiaapp/app status -s` to verify `main` is clean.
+   - Commit your completed changes in the worktree and fast-forward merge them into `main` at `C:/Users/PC/Documents/ambrosiaapp/app` (`git -C C:/Users/PC/Documents/ambrosiaapp/app merge --ff-only <worktree-branch>`).
+   - If `main` has uncommitted changes or cannot fast-forward cleanly, **stop and inform the user explicitly** — NEVER silently leave completed changes stranded in a worktree while telling the user the task is done.
+3. Run TypeScript verification (`.\node_modules\.bin\tsc --noEmit`) inside `C:\Users\PC\Documents\ambrosiaapp\app` (where `node_modules` is installed) and confirm zero new errors before concluding.
+
+---
+
 When starting any task or chat in this project, **ALWAYS read and obey the steering documents first**:
 1. Single source of truth for UI, branding, styling, tokens, and components:
    **`.kiro/steering/brand-design-guide.md`**
@@ -49,7 +63,7 @@ When starting any task or chat in this project, **ALWAYS read and obey the steer
 - Use `<TopNav variant="feed" feedLabel="..." />`:
   - **Left**: Ambrosia logo + "Welcome \n {firstName}"
   - **Center**: Centered bold electric green (`#00E600`) feed label (e.g. `FOR YOU`, `LEARN`)
-  - **Right**: Theme toggle (light/dark), notification bell with unread badge, and user avatar.
+  - **Right**: Message icon (Consultations), notification bell with unread badge, and user avatar.
 - Underneath TopNav:
   - **For You**: `HomeSearchBar` with category filters and search input.
   - **Learn**: Three category tab pills (`All content`, `My Courses`, `Enrolled`).
