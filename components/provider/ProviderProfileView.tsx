@@ -434,14 +434,16 @@ export function ProviderProfileView({
                     <Image
                       source={{ uri: avatar }}
                       style={styles.followPhotoImg}
-                      resizeMode="cover"
+                      resizeMode="contain"
                       accessible={false}
                     />
                     <LinearGradient
-                      colors={["transparent", "rgba(3, 18, 64, 0.35)", "#031240"]}
-                      start={{ x: 0.55, y: 0.5 }}
+                      colors={["rgba(3, 18, 64, 0)", "rgba(3, 18, 64, 0.55)", "#031240"]}
+                      locations={[0, 0.65, 1]}
+                      start={{ x: 0, y: 0.5 }}
                       end={{ x: 1, y: 0.5 }}
-                      style={StyleSheet.absoluteFill}
+                      style={styles.followPhotoFade}
+                      pointerEvents="none"
                     />
                   </>
                 ) : (
@@ -967,21 +969,31 @@ const styles = StyleSheet.create({
     minHeight: 112,
   },
   followPhotoPane: {
-    width: 108,
-    minHeight: 112,
-    backgroundColor: "#0A1D4D",
+    width: 124,
+    minHeight: 120,
+    backgroundColor: "#031240",
     position: "relative",
     overflow: "hidden",
+    justifyContent: "center",
+    alignItems: "center",
   },
   followPhotoImg: {
     width: "100%",
     height: "100%",
   },
+  followPhotoFade: {
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    right: -1,
+    width: 30,
+  },
   followPhotoPlaceholder: {
     flex: 1,
+    width: "100%",
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#0A1D4D",
+    backgroundColor: "#031240",
   },
   followDetailsCol: {
     flex: 1,
