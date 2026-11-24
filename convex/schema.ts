@@ -549,7 +549,8 @@ export default defineSchema({
       sunday: v.object({ start: v.string(), end: v.string(), available: v.boolean() })
     }),
     isActive: v.boolean(),
-    // Consultation fee settings (P2P expert messaging)
+    // Consultation / Ask settings (P2P expert messaging)
+    askEnabled: v.optional(v.boolean()), // Whether users can Ask / start a consultation with this provider (default true)
     consultationFeeEnabled: v.optional(v.boolean()), // Whether expert charges for consultations
     consultationFee: v.optional(v.number()), // One-time fee amount
     consultationCurrency: v.optional(v.string()), // Preferred currency for consultation fees

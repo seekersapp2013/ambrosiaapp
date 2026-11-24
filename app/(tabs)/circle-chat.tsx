@@ -444,6 +444,8 @@ export default function CircleChatScreen() {
       router.push({ pathname: "/(tabs)/reel-viewer", params: { reelId: content.id } } as any);
     } else if (content.type === "course") {
       router.push({ pathname: "/(tabs)/course-viewer", params: { courseId: content.id } } as any);
+    } else if (content.type === "provider") {
+      router.push({ pathname: "/(tabs)/profile", params: { userId: content.id } } as any);
     }
   };
 
@@ -465,14 +467,23 @@ export default function CircleChatScreen() {
         behavior={Platform.OS === "ios" ? "padding" : undefined}
         keyboardVerticalOffset={Platform.OS === "ios" ? 10 : 0}
       >
-        {/* ── 1. TopNav Architecture (CIRCLES) ── */}
-        <TopNav variant="feed" feedLabel="CIRCLES" showBackButton={false} />
+        {/* ── 1. TopNav Architecture (CIRCLES / CONSULTATION) ── */}
+        <TopNav
+          variant="feed"
+          feedLabel={circle?.isConsultationCircle ? "CONSULTATION" : "CIRCLES"}
+          showBackButton={false}
+        />
 
-        {/* ── 2. Sub-Header (Back Arrow + My Circles / Discover Circles Pills) ── */}
+        {/* ── 2. Sub-Header (Back Arrow + Navigation Pills) ── */}
         <View style={styles.subHeader}>
           <TouchableOpacity
             style={styles.subHeaderBackBtn}
-            onPress={() => history.goBack(router, "/(tabs)/circle")}
+            onPress={() =>
+              history.goBack(
+                router,
+                circle?.isConsultationCircle ? "/(tabs)/consultations" : "/(tabs)/circle"
+              )
+            }
             activeOpacity={0.75}
             accessibilityRole="button"
             accessibilityLabel="Go back"
@@ -481,28 +492,41 @@ export default function CircleChatScreen() {
           </TouchableOpacity>
 
           <View style={styles.subHeaderPills}>
-            <TouchableOpacity
-              style={styles.myCirclesPill}
-              onPress={() => router.push({ pathname: "/(tabs)/circle", params: { initialView: "my-circles" } } as any)}
-              activeOpacity={0.85}
-            >
-              <Text style={styles.myCirclesPillText}>My Circles</Text>
-            </TouchableOpacity>
+            {circle?.isConsultationCircle ? (
+              <TouchableOpacity
+                style={styles.myCirclesPill}
+                onPress={() => router.push("/(tabs)/consultations" as any)}
+                activeOpacity={0.85}
+              >
+                <Text style={styles.myCirclesPillText}>All Consultations</Text>
+              </TouchableOpacity>
+            ) : (
+              <>
+                <TouchableOpacity
+                  style={styles.myCirclesPill}
+                  onPress={() => router.push({ pathname: "/(tabs)/circle", params: { initialView: "my-circles" } } as any)}
+                  activeOpacity={0.85}
+                >
+                  <Text style={styles.myCirclesPillText}>My Circles</Text>
+                </TouchableOpacity>
 
-            <TouchableOpacity
-              style={styles.discoverCirclesPill}
-              onPress={() => router.push({ pathname: "/(tabs)/circle", params: { initialView: "discover-categories" } } as any)}
-              activeOpacity={0.85}
-            >
-              <Text style={styles.discoverCirclesPillText}>Discover Circles</Text>
-            </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.discoverCirclesPill}
+                  onPress={() => router.push({ pathname: "/(tabs)/circle", params: { initialView: "discover-categories" } } as any)}
+                  activeOpacity={0.85}
+                >
+                  <Text style={styles.discoverCirclesPillText}>Discover Circles</Text>
+                </TouchableOpacity>
+              </>
+            )}
           </View>
         </View>
 
         {/* ── 3. Pinned Circle Info Banner ── */}
         <TouchableOpacity
           style={styles.circleBanner}
-          activeOpacity={0.88}
+          activeOpacity={circle?.isConsultationCircle ? 1 : 0.88}
+          disabled={Boolean(circle?.isConsultationCircle)}
           onPress={() => router.push({ pathname: "/(tabs)/circle-detail", params: { circleId } } as any)}
         >
           <LinearGradient
@@ -554,22 +578,36 @@ export default function CircleChatScreen() {
           </LinearGradient>
         </TouchableOpacity>
 
-        {/* ── 3b. Ask Feature Triggering Content Card ── */}
+        {/* ── 3b. Ask Feature Triggering Content / Provider Profile Card ── */}
         {circle?.consultationContent && (
           <TouchableOpacity
             style={styles.contextBanner}
             onPress={handleOpenConsultationContent}
             activeOpacity={0.85}
             accessibilityRole="button"
-            accessibilityLabel={`View ${circle.consultationContent.type}: ${circle.consultationContent.title}`}
+            accessibilityLabel={`View ${circle.consultationContent.type === "provider" ? "provider profile" : circle.consultationContent.type}: ${circle.consultationContent.title}`}
           >
-            <View style={styles.contextThumbWrap}>
+            <View
+              style={[
+                styles.contextThumbWrap,
+                circle.consultationContent.type === "provider" && { borderRadius: 20 },
+              ]}
+            >
               {circle.consultationContent.coverImage ? (
-                <Image source={{ uri: circle.consultationContent.coverImage }} style={styles.contextThumbImg} resizeMode="cover" />
+                <Image
+                  source={{ uri: circle.consultationContent.coverImage }}
+                  style={[
+                    styles.contextThumbImg,
+                    circle.consultationContent.type === "provider" && { borderRadius: 20 },
+                  ]}
+                  resizeMode="cover"
+                />
               ) : (
                 <Ionicons
                   name={
-                    circle.consultationContent.type === "reel"
+                    circle.consultationContent.type === "provider"
+                      ? "person-circle-outline"
+                      : circle.consultationContent.type === "reel"
                       ? "play-circle-outline"
                       : circle.consultationContent.type === "course"
                       ? "school-outline"
@@ -582,10 +620,13 @@ export default function CircleChatScreen() {
             </View>
             <View style={styles.contextInfo}>
               <Text style={styles.contextLabel}>
-                ASKED ABOUT · {circle.consultationContent.type === "reel" ? "PULSE" : circle.consultationContent.type.toUpperCase()}
+                {circle.consultationContent.type === "provider"
+                  ? "ASKED FROM · PROVIDER PROFILE"
+                  : `ASKED ABOUT · ${circle.consultationContent.type === "reel" ? "PULSE" : circle.consultationContent.type.toUpperCase()}`}
               </Text>
               <Text style={styles.contextTitle} numberOfLines={1}>
                 {circle.consultationContent.title}
+                {circle.consultationContent.subtitle ? ` · ${circle.consultationContent.subtitle}` : ""}
               </Text>
             </View>
             <Ionicons name="chevron-forward" size={16} color="#93C5FD" />

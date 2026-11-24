@@ -99,6 +99,11 @@ export function ReelEngagementBar({
     api.follows.isFollowing,
     reel.author.id ? { userId: reel.author.id } : "skip"
   );
+  const expertConsultationInfo = useQuery(
+    api.consultations.getExpertConsultationInfo,
+    reel.author.id ? { expertId: reel.author.id } : "skip"
+  );
+  const isAskEnabled = expertConsultationInfo?.askEnabled !== false;
 
   // ── Mutations ─────────────────────────────────────────────────────────────
   const likeReel     = useMutation(api.engagement.likeReel);
@@ -162,9 +167,9 @@ export function ReelEngagementBar({
         setConsultationData({
           circleId: result.circleId,
           fee: result.fee ?? 0,
-          currency: result.currency ?? "USD",
-          expertName: reel.author.name ?? reel.author.username ?? "Expert",
-          specialization: null,
+          currency: result.currency ?? expertConsultationInfo?.currency ?? "USD",
+          expertName: expertConsultationInfo?.expertName ?? reel.author.name ?? reel.author.username ?? "Expert",
+          specialization: expertConsultationInfo?.specialization ?? null,
         });
         setShowPayment(true);
       } else {
@@ -267,15 +272,17 @@ export function ReelEngagementBar({
           <Text style={styles.btnLabel} allowFontScaling={false}>Comment</Text>
         </Btn>
 
-        {/* Ask a Question */}
-        <Btn onPress={handleMessage} label="Ask a question">
-          {askLoading ? (
-            <ActivityIndicator size="small" color="#fff" />
-          ) : (
-            <Ionicons name="chatbubbles-outline" size={26} color="#fff" />
-          )}
-          <Text style={styles.btnLabel} allowFontScaling={false}>Ask</Text>
-        </Btn>
+        {/* Ask a Question — hidden if provider turned Ask off */}
+        {reel.author.id && isAskEnabled && (
+          <Btn onPress={handleMessage} label="Ask a question">
+            {askLoading ? (
+              <ActivityIndicator size="small" color="#fff" />
+            ) : (
+              <Ionicons name="chatbubbles-outline" size={26} color="#fff" />
+            )}
+            <Text style={styles.btnLabel} allowFontScaling={false}>Ask</Text>
+          </Btn>
+        )}
 
         {/* Bookmark */}
         <Btn onPress={handleBookmark} label={isBookmarked ? "Remove bookmark" : "Bookmark"}>

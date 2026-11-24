@@ -85,6 +85,11 @@ export function ArticleEngagementBar({
   const isLiked      = useQuery(api.engagement.isLiked,      { contentType: "article", contentId: articleId });
   const isBookmarked = useQuery(api.engagement.isBookmarked, { contentType: "article", contentId: articleId });
   const commentCount = useQuery(api.engagement.getArticleComments, { articleId });
+  const expertConsultationInfo = useQuery(
+    api.consultations.getExpertConsultationInfo,
+    authorId ? { expertId: authorId } : "skip"
+  );
+  const isAskEnabled = expertConsultationInfo?.askEnabled !== false;
 
   // ── Mutations ─────────────────────────────────────────────────────────────
   const clapArticle     = useMutation(api.engagement.clapArticle);
@@ -149,9 +154,9 @@ export function ArticleEngagementBar({
         setConsultationData({
           circleId: result.circleId,
           fee: result.fee ?? 0,
-          currency: result.currency ?? "USD",
-          expertName: authorUsername ?? "Expert",
-          specialization: null,
+          currency: result.currency ?? expertConsultationInfo?.currency ?? "USD",
+          expertName: expertConsultationInfo?.expertName ?? authorUsername ?? "Expert",
+          specialization: expertConsultationInfo?.specialization ?? null,
         });
         setShowPayment(true);
       } else {
@@ -256,8 +261,8 @@ export function ArticleEngagementBar({
           </Text>
         </Btn>
 
-        {/* Ask a Question */}
-        {authorId && (
+        {/* Ask a Question — hidden if provider turned Ask off */}
+        {authorId && isAskEnabled && (
           <Btn onPress={handleAskQuestion} label="Ask a question">
             {askLoading ? (
               <ActivityIndicator size="small" color={C.actionPrimary} />

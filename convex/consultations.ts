@@ -19,8 +19,13 @@ const PLATFORM_SHARE = 0.30;
 export const startConsultation = mutation({
   args: {
     expertId: v.id("users"),
-    contentType: v.union(v.literal("article"), v.literal("reel")),
-    contentId: v.string(), // article or reel ID
+    contentType: v.union(
+      v.literal("article"),
+      v.literal("reel"),
+      v.literal("course"),
+      v.literal("provider")
+    ),
+    contentId: v.string(), // article, reel, course, or provider user ID
     initialMessage: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
@@ -30,6 +35,22 @@ export const startConsultation = mutation({
     if (userId === args.expertId) {
       throw new Error("Cannot start a consultation with yourself");
     }
+
+    // Get expert's consultation & Ask settings
+    const expertSubscriber = await ctx.db
+      .query("bookingSubscribers")
+      .withIndex("by_user", (q) => q.eq("userId", args.expertId))
+      .first();
+
+    // Enforce provider Ask toggle: when turned off, disallow Ask from profile, article, or pulse
+    if (expertSubscriber && expertSubscriber.askEnabled === false) {
+      throw new Error("This provider has turned off the Ask feature.");
+    }
+
+    const feeEnabled = expertSubscriber?.consultationFeeEnabled ?? false;
+    const fee = expertSubscriber?.consultationFee ?? 0;
+    const currency = expertSubscriber?.consultationCurrency ?? expertSubscriber?.sessionCurrency ?? "USD";
+    const requiresPayment = feeEnabled && fee > 0;
 
     // Check if a consultation circle already exists between these two users
     const existingCircles = await ctx.db
@@ -43,9 +64,16 @@ export const startConsultation = mutation({
       )
       .collect();
 
-    // If an active consultation already exists, return it
+    const now = Date.now();
+
+    // If an active (already paid or free) consultation already exists, update its triggering context and return it with no additional fee
     const activeCircle = existingCircles.find((c) => c.isActive);
     if (activeCircle) {
+      await ctx.db.patch(activeCircle._id, {
+        consultationContentType: args.contentType,
+        consultationContentId: args.contentId,
+        updatedAt: now,
+      });
       return {
         circleId: activeCircle._id,
         requiresPayment: false,
@@ -56,25 +84,40 @@ export const startConsultation = mutation({
     // Check if there's a pending (unpaid) consultation circle
     const pendingCircle = existingCircles.find((c) => !c.isActive && !c.consultationPaid);
     if (pendingCircle) {
+      if (!requiresPayment) {
+        // Provider disabled or zeroed the fee since the pending consultation was created — activate now
+        await ctx.db.patch(pendingCircle._id, {
+          isActive: true,
+          consultationPaid: true,
+          consultationFee: undefined,
+          consultationCurrency: undefined,
+          consultationContentType: args.contentType,
+          consultationContentId: args.contentId,
+          updatedAt: now,
+        });
+        return {
+          circleId: pendingCircle._id,
+          requiresPayment: false,
+          alreadyExists: true,
+        };
+      }
+
+      // Sync latest provider fee, currency, and triggering context
+      await ctx.db.patch(pendingCircle._id, {
+        consultationFee: fee,
+        consultationCurrency: currency,
+        consultationContentType: args.contentType,
+        consultationContentId: args.contentId,
+        updatedAt: now,
+      });
       return {
         circleId: pendingCircle._id,
         requiresPayment: true,
-        fee: pendingCircle.consultationFee,
-        currency: pendingCircle.consultationCurrency,
+        fee,
+        currency,
         alreadyExists: true,
       };
     }
-
-    // Get expert's consultation fee settings
-    const expertSubscriber = await ctx.db
-      .query("bookingSubscribers")
-      .withIndex("by_user", (q) => q.eq("userId", args.expertId))
-      .first();
-
-    const feeEnabled = expertSubscriber?.consultationFeeEnabled ?? false;
-    const fee = expertSubscriber?.consultationFee ?? 0;
-    const currency = expertSubscriber?.consultationCurrency ?? expertSubscriber?.sessionCurrency ?? "USD";
-    const requiresPayment = feeEnabled && fee > 0;
 
     // Get expert profile for circle name
     const expertProfile = await ctx.db
@@ -92,7 +135,6 @@ export const startConsultation = mutation({
 
     const userName = userProfile?.name ?? userProfile?.username ?? "User";
 
-    const now = Date.now();
     const inviteCode = Math.random().toString(36).substring(2, 10).toUpperCase();
 
     // Create the consultation circle — PRIVATE, FREE (fee is handled separately)
@@ -286,15 +328,12 @@ export const unlockConsultation = mutation({
   },
 });
 
-// ── Get expert's consultation fee info ────────────────────────────────────────
+// ── Get expert's consultation fee & Ask settings ──────────────────────────────
 export const getExpertConsultationInfo = query({
   args: {
     expertId: v.id("users"),
   },
   handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
-    if (!userId) return null;
-
     // Get expert's booking subscriber profile
     const subscriber = await ctx.db
       .query("bookingSubscribers")
@@ -310,19 +349,25 @@ export const getExpertConsultationInfo = query({
     if (!subscriber) {
       return {
         isExpert: false,
+        askEnabled: true,
         feeEnabled: false,
         fee: 0,
         currency: "USD",
+        sessionCurrency: "USD",
         expertName: profile?.name ?? profile?.username ?? "Unknown",
         specialization: null,
       };
     }
 
+    const sessionCurrency = subscriber.sessionCurrency ?? "USD";
+
     return {
       isExpert: true,
+      askEnabled: subscriber.askEnabled ?? true,
       feeEnabled: subscriber.consultationFeeEnabled ?? false,
       fee: subscriber.consultationFee ?? 0,
-      currency: subscriber.consultationCurrency ?? subscriber.sessionCurrency ?? "USD",
+      currency: subscriber.consultationCurrency ?? sessionCurrency,
+      sessionCurrency,
       expertName: profile?.name ?? profile?.username ?? "Unknown",
       specialization: subscriber.specialization,
       jobTitle: subscriber.jobTitle,
@@ -337,7 +382,7 @@ export const getMyConsultations = query({
   },
   handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
-    if (!userId) throw new Error("Not authenticated");
+    if (!userId) return [];
 
     const limit = args.limit ?? 50;
 
@@ -371,11 +416,9 @@ export const getMyConsultations = query({
       if (!uniqueMap.has(c._id)) uniqueMap.set(c._id, c);
     }
 
-    const consultations = Array.from(uniqueMap.values())
-      .sort((a, b) => b.createdAt - a.createdAt)
-      .slice(0, limit);
+    const consultations = Array.from(uniqueMap.values()).slice(0, limit);
 
-    // Enrich with profile info
+    // Enrich with profile, provider metadata, avatar URL, and last message
     const enriched = await Promise.all(
       consultations.map(async (circle) => {
         const otherUserId = circle.consultationExpertId === userId
@@ -387,17 +430,50 @@ export const getMyConsultations = query({
           .withIndex("by_userId", (q) => q.eq("userId", otherUserId))
           .first();
 
+        const otherSubscriber = await ctx.db
+          .query("bookingSubscribers")
+          .withIndex("by_user", (q) => q.eq("userId", otherUserId))
+          .first();
+
+        const resolvedAvatar = otherProfile?.avatar
+          ? otherProfile.avatar.startsWith("http")
+            ? otherProfile.avatar
+            : await ctx.storage.getUrl(otherProfile.avatar).catch(() => null)
+          : null;
+
+        const lastMessage = await ctx.db
+          .query("circleMessages")
+          .withIndex("by_circle_created", (q) => q.eq("circleId", circle._id))
+          .order("desc")
+          .first();
+
         return {
           ...circle,
           otherUser: {
             id: otherUserId,
             name: otherProfile?.name ?? otherProfile?.username ?? "Unknown",
             username: otherProfile?.username,
-            avatar: otherProfile?.avatar,
+            avatar: resolvedAvatar,
+            jobTitle: otherSubscriber?.jobTitle ?? null,
+            specialization: otherSubscriber?.specialization ?? null,
           },
+          lastMessage: lastMessage
+            ? {
+                content: lastMessage.content,
+                messageType: lastMessage.messageType,
+                createdAt: lastMessage.createdAt,
+              }
+            : null,
           isExpertView: circle.consultationExpertId === userId,
         };
       })
+    );
+
+    // Sort by latest activity (last message or circle creation time)
+    enriched.sort(
+      (a, b) =>
+        (b.lastMessage?.createdAt ?? b.createdAt) -
+        (a.lastMessage?.createdAt ?? a.createdAt)
     );
 
     return enriched;
@@ -428,9 +504,10 @@ export const getExistingConsultation = query({
   },
 });
 
-// ── Update expert consultation fee settings ───────────────────────────────────
+// ── Update expert Ask toggle & consultation fee settings ──────────────────────
 export const updateConsultationFee = mutation({
   args: {
+    askEnabled: v.optional(v.boolean()),
     feeEnabled: v.boolean(),
     fee: v.optional(v.number()),
     currency: v.optional(v.string()),
@@ -445,7 +522,7 @@ export const updateConsultationFee = mutation({
       .first();
 
     if (!subscriber) {
-      throw new Error("You must be a registered expert to set consultation fees");
+      throw new Error("You must be a registered provider to configure Ask settings");
     }
 
     const supportedCurrencies = ["USD", "NGN", "GBP", "EUR", "CAD", "GHS", "KES", "GMD", "ZAR"];
@@ -453,14 +530,20 @@ export const updateConsultationFee = mutation({
       throw new Error(`Currency must be one of: ${supportedCurrencies.join(", ")}`);
     }
 
-    if (args.feeEnabled && (!args.fee || args.fee <= 0)) {
+    const effectiveAskEnabled = args.askEnabled ?? subscriber.askEnabled ?? true;
+    const effectiveFeeEnabled = effectiveAskEnabled && args.feeEnabled;
+
+    if (effectiveFeeEnabled && (!args.fee || args.fee <= 0)) {
       throw new Error("Fee must be greater than 0 when enabled");
     }
 
+    const providerCurrency = args.currency ?? subscriber.sessionCurrency ?? "USD";
+
     await ctx.db.patch(subscriber._id, {
-      consultationFeeEnabled: args.feeEnabled,
-      consultationFee: args.feeEnabled ? args.fee : undefined,
-      consultationCurrency: args.feeEnabled ? (args.currency ?? subscriber.sessionCurrency ?? "USD") : undefined,
+      askEnabled: effectiveAskEnabled,
+      consultationFeeEnabled: effectiveFeeEnabled,
+      consultationFee: effectiveFeeEnabled ? args.fee : undefined,
+      consultationCurrency: effectiveFeeEnabled ? providerCurrency : undefined,
       updatedAt: Date.now(),
     });
 
