@@ -159,8 +159,8 @@ export function ProviderDashboardContent() {
 
   const providerDisplayName =
     myProfile?.name ?? myProfile?.username ?? "Provider";
-  const tierLabel = tierDashboard?.tier
-    ? `${tierDashboard.tier.charAt(0).toUpperCase()}${tierDashboard.tier.slice(1)} Tier`
+  const tierLabel = tierDashboard?.currentTier
+    ? `${tierDashboard.currentTier.charAt(0).toUpperCase()}${tierDashboard.currentTier.slice(1)} Tier`
     : "Verified Provider";
   const prsScore =
     typeof tierDashboard?.prsScore === "number"
