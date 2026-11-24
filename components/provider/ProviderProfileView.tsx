@@ -37,6 +37,7 @@ import { ReviewCard } from "@/components/tier/ReviewCard";
 import { ConsultationPaymentSheet } from "@/components/ConsultationPaymentSheet";
 import { ContentPaywallSheet } from "@/components/ContentPaywallSheet";
 import { ContentCard } from "@/components/stream/ContentCard";
+import { MyCirclesRow } from "@/components/stream/MyCirclesRow";
 import { GuestAuthModal } from "@/components/GuestAuthModal";
 
 type PublicProfileTab = "reviews" | "posts" | "interests" | "followers" | "following";
@@ -715,26 +716,30 @@ export function ProviderProfileView({
                   fontSize: 15,
                   fontWeight: "700",
                   color: "#FFFFFF",
-                  marginBottom: 8,
+                  marginBottom: 10,
                 }}
                 allowFontScaling={false}
               >
                 Circles ({userCircles.length})
               </Text>
-              <View style={{ gap: 8 }}>
+              <View style={{ paddingTop: 6, gap: 6 }}>
                 {userCircles.map((circle: any) => (
-                  <TouchableOpacity
+                  <MyCirclesRow
                     key={circle._id}
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      backgroundColor: "#031240",
-                      borderWidth: 1,
-                      borderColor: "rgba(85, 158, 253, 0.65)",
-                      borderRadius: 10,
-                      paddingHorizontal: 14,
-                      paddingVertical: 11,
+                    circle={{
+                      _id: circle._id,
+                      name: circle.name,
+                      description: circle.description,
+                      subtitle: circle.subtitle,
+                      coverImage: circle.coverImage || circle.coverImageUrl || undefined,
+                      currentMembers: circle.currentMembers ?? 0,
+                      creator: circle.creator ?? {
+                        name: providerDisplayName,
+                        username: publicProfile.username,
+                        avatar: avatarUri,
+                        jobTitle: activeSubscription?.jobTitle ?? null,
+                        specialization: activeSubscription?.specialization ?? null,
+                      },
                     }}
                     onPress={() =>
                       router.push({
@@ -742,26 +747,7 @@ export function ProviderProfileView({
                         params: { circleId: circle._id },
                       } as any)
                     }
-                    activeOpacity={0.85}
-                  >
-                    <View style={{ flex: 1, paddingRight: 10 }}>
-                      <Text
-                        style={{ fontFamily: "Roboto_700Bold", fontSize: 13.5, fontWeight: "700", color: "#FFFFFF" }}
-                        numberOfLines={1}
-                        allowFontScaling={false}
-                      >
-                        {circle.name}
-                      </Text>
-                      <Text
-                        style={{ fontFamily: "Roboto_400Regular", fontSize: 11, color: "#93C5FD", marginTop: 2 }}
-                        numberOfLines={1}
-                        allowFontScaling={false}
-                      >
-                        {circle.category || "Community"} · {circle.currentMembers ?? 1} members
-                      </Text>
-                    </View>
-                    <Ionicons name="arrow-forward" size={18} color="#559EFD" />
-                  </TouchableOpacity>
+                  />
                 ))}
               </View>
             </View>

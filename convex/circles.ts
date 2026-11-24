@@ -590,6 +590,22 @@ export const getCirclesByUserId = query({
             : await ctx.storage.getUrl(circle.coverImage)
           : null;
 
+        const creatorProfile = await ctx.db
+          .query("profiles")
+          .withIndex("by_userId", (q) => q.eq("userId", circle.creatorId))
+          .first();
+
+        const creatorSubscriber = await ctx.db
+          .query("bookingSubscribers")
+          .withIndex("by_user", (q) => q.eq("userId", circle.creatorId))
+          .first();
+
+        const creatorAvatarUrl = creatorProfile?.avatar
+          ? creatorProfile.avatar.startsWith("http")
+            ? creatorProfile.avatar
+            : await ctx.storage.getUrl(creatorProfile.avatar).catch(() => null)
+          : null;
+
         return {
           _id: circle._id,
           name: circle.name,
@@ -600,8 +616,16 @@ export const getCirclesByUserId = query({
           currentMembers: circle.currentMembers,
           type: circle.type,
           accessType: circle.accessType,
+          coverImage: coverImageUrl || undefined,
           coverImageUrl,
           role: membership.role,
+          creator: {
+            name: creatorProfile?.name ?? null,
+            username: creatorProfile?.username ?? null,
+            avatar: creatorAvatarUrl ?? null,
+            jobTitle: creatorSubscriber?.jobTitle ?? null,
+            specialization: creatorSubscriber?.specialization ?? null,
+          },
         };
       })
     );
