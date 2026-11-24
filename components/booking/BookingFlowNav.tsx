@@ -206,10 +206,10 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   badgeAlert: {
-    backgroundColor: Colors.gradientPrimary[0],
+    backgroundColor: Colors.actionPrimary,
   },
   badgeLive: {
-    backgroundColor: Colors.navyBase,
+    backgroundColor: Colors.bgBase,
   },
   badgeText: {
     fontFamily: fontFamily.bold,
@@ -220,6 +220,6 @@ const styles = StyleSheet.create({
     color: "#FFFFFF",
   },
   badgeTextLive: {
-    color: Colors.electricGreen,
+    color: Colors.statusSuccess,
   },
 });

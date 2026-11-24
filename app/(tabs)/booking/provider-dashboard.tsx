@@ -68,7 +68,7 @@ function formatMoney(amount: number, currency?: string): string {
 function statusColors(status: string): { text: string; bg: string } {
   switch (status) {
     case "CONFIRMED":
-      return { text: Colors.electricGreen, bg: "rgba(0, 230, 0, 0.14)" };
+      return { text: Colors.palette.electricGreen, bg: "rgba(0, 230, 0, 0.14)" };
     case "PENDING":
       return { text: Colors.statusWarning, bg: "rgba(245, 158, 11, 0.16)" };
     case "COMPLETED":
@@ -227,7 +227,7 @@ export function ProviderDashboardContent() {
             </View>
             <View style={styles.kpiCard}>
               <Text
-                style={[styles.kpiValue, { color: Colors.electricGreen }]}
+                style={[styles.kpiValue, { color: Colors.palette.electricGreen }]}
                 allowFontScaling={false}
               >
                 {stats.confirmed}
@@ -273,7 +273,7 @@ export function ProviderDashboardContent() {
               accessibilityLabel="Create a new event"
             >
               <LinearGradient
-                colors={[Colors.gradientPrimary[0], Colors.gradientPrimary[1]]}
+                colors={[Colors.palette.gradientPrimary[0], Colors.palette.gradientPrimary[1]]}
                 start={{ x: 0.5, y: 0 }}
                 end={{ x: 0.5, y: 1 }}
                 style={styles.quickPrimaryGrad}
@@ -426,7 +426,7 @@ export function ProviderDashboardContent() {
 
           {isLoading ? (
             <View style={styles.loadingWrap}>
-              <ActivityIndicator size="large" color={Colors.electricGreen} />
+              <ActivityIndicator size="large" color={Colors.palette.electricGreen} />
             </View>
           ) : filteredBookings.length === 0 ? (
             <View style={styles.emptyCard}>
@@ -538,7 +538,7 @@ export function ProviderDashboardContent() {
                         <Ionicons
                           name="wallet-outline"
                           size={13}
-                          color={Colors.electricGreen}
+                          color={Colors.palette.electricGreen}
                         />
                         <Text
                           style={[
@@ -586,7 +586,7 @@ export function ProviderDashboardContent() {
                           <Ionicons
                             name="checkmark-circle-outline"
                             size={15}
-                            color={Colors.navyBase}
+                            color={Colors.palette.navyBase}
                           />
                           <Text
                             style={styles.confirmBtnText}
@@ -646,7 +646,7 @@ export function ProviderDashboardContent() {
                 <Ionicons
                   name="radio-outline"
                   size={20}
-                  color={Colors.electricGreen}
+                  color={Colors.palette.electricGreen}
                 />
               </View>
               <View style={{ flex: 1 }}>
@@ -678,7 +678,7 @@ export function ProviderDashboardContent() {
                     color={
                       ev.eventType === "AUDIO_ONLY"
                         ? "#559EFD"
-                        : Colors.electricGreen
+                        : Colors.palette.electricGreen
                     }
                   />
                 </View>
@@ -740,7 +740,7 @@ export function ProviderDashboardContent() {
                   disabled={processing}
                 >
                   {processing ? (
-                    <ActivityIndicator size="small" color={Colors.navyBase} />
+                    <ActivityIndicator size="small" color={Colors.palette.navyBase} />
                   ) : (
                     <Text
                       style={styles.dialogConfirmText}
@@ -769,7 +769,7 @@ export function ProviderDashboardContent() {
                 <Ionicons
                   name="wallet-outline"
                   size={16}
-                  color={Colors.electricGreen}
+                  color={Colors.palette.electricGreen}
                 />
                 <Text style={styles.refundCalloutText} allowFontScaling={false}>
                   {formatMoney(
@@ -841,7 +841,7 @@ export default function ProviderDashboardScreen() {
       <AppBackground>
         <TopNav variant="feed" feedLabel="BOOKING" />
         <View style={styles.loadingWrap}>
-          <ActivityIndicator size="large" color={Colors.electricGreen} />
+          <ActivityIndicator size="large" color={Colors.palette.electricGreen} />
         </View>
       </AppBackground>
     );
@@ -1078,7 +1078,7 @@ const styles = StyleSheet.create({
   },
   filterChipActive: {
     backgroundColor: "rgba(214, 10, 29, 0.24)",
-    borderColor: Colors.gradientPrimary[0],
+    borderColor: Colors.palette.gradientPrimary[0],
   },
   filterChipText: {
     fontFamily: fontFamily.medium,
@@ -1195,7 +1195,7 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 44,
     borderRadius: radius.radiusMD,
-    backgroundColor: Colors.electricGreen,
+    backgroundColor: Colors.palette.electricGreen,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
@@ -1206,7 +1206,7 @@ const styles = StyleSheet.create({
     fontFamily: fontFamily.bold,
     fontSize: 13,
     fontWeight: "700",
-    color: Colors.navyBase,
+    color: Colors.palette.navyBase,
   },
   confirmedFooter: {
     flexDirection: "row",
@@ -1348,7 +1348,7 @@ const styles = StyleSheet.create({
     flex: 1,
     fontFamily: fontFamily.medium,
     fontSize: 12.5,
-    color: Colors.electricGreen,
+    color: Colors.palette.electricGreen,
     lineHeight: 18,
   },
   dialogBtnRow: {
@@ -1375,7 +1375,7 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 46,
     borderRadius: radius.radiusMD,
-    backgroundColor: Colors.electricGreen,
+    backgroundColor: Colors.palette.electricGreen,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -1383,7 +1383,7 @@ const styles = StyleSheet.create({
     fontFamily: fontFamily.bold,
     fontSize: 14,
     fontWeight: "700",
-    color: Colors.navyBase,
+    color: Colors.palette.navyBase,
   },
   dialogDestructiveBtn: {
     flex: 1,
