@@ -255,21 +255,6 @@ export default function BookingScreen() {
               </TouchableOpacity>
             ))}
           </View>
-
-          {/* Full-width Blue My Bookings Button */}
-          <TouchableOpacity
-            style={styles.myBookingsBtn}
-            onPress={() => router.push("/(tabs)/booking/history" as any)}
-            activeOpacity={0.85}
-            accessibilityRole="button"
-            accessibilityLabel="My Bookings"
-          >
-            <Ionicons name="calendar-outline" size={18} color="#0B2253" />
-            <Text style={styles.myBookingsText} allowFontScaling={false}>
-              My Bookings
-            </Text>
-            <Ionicons name="arrow-forward" size={18} color="#0B2253" />
-          </TouchableOpacity>
         </ScrollView>
       </View>
     </AppBackground>
@@ -351,24 +336,5 @@ const styles = StyleSheet.create({
   cardImage: {
     width: "100%",
     height: "100%",
-  },
-  myBookingsBtn: {
-    marginTop: 20,
-    width: "100%",
-    backgroundColor: "#559EFD",
-    borderRadius: 12,
-    paddingVertical: 14,
-    paddingHorizontal: 18,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  myBookingsText: {
-    flex: 1,
-    marginLeft: 10,
-    fontFamily: "Roboto_700Bold",
-    fontSize: 15,
-    fontWeight: "700",
-    color: "#0B2253",
   },
 });
