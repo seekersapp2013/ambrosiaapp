@@ -30,6 +30,11 @@ interface MyCirclesRowProps {
     subtitle?: string;
     coverImage?: string;
     currentMembers: number;
+    memberAvatars?: {
+      userId?: string;
+      name?: string | null;
+      avatar?: string | null;
+    }[];
     membership?: {
       role: Role;
     };
@@ -57,15 +62,20 @@ export function MyCirclesRow({ circle, onPress }: MyCirclesRowProps) {
   const creatorName = circle.creator?.name || circle.creator?.username;
   const authorDisplay = creatorJob && creatorName
     ? `${creatorJob} ${creatorName}`
-    : creatorName || circle.subtitle || "Ped. Ngozi Alubari. Bsc.Mti";
+    : creatorName || circle.subtitle || "";
 
   // Description / snippet (stripped of HTML tags)
-  const snippet = (circle.description || circle.subtitle || circle.lastMessage?.content || "fdjfhdjghdfjhgfjhu uehrjwehjgh jnfedhrwgdjdfhjklghrk nkdfghrth jeyudhjfghjkh gfjghjghdjhdjhbd kgyrifyhwuhejhf yaqwtywhrfekgjek upiwoudfijvn")
+  const snippet = (circle.description || circle.subtitle || circle.lastMessage?.content || "")
     .replace(/<[^>]*>/g, "")
     .trim();
 
   // Cover image fallback
   const hasCover = Boolean(circle.coverImage && circle.coverImage.startsWith("http"));
+
+  // Dynamic joined-member avatars (never static placeholders)
+  const visibleMembers = (circle.memberAvatars ?? []).slice(0, 3);
+  const memberCount = circle.currentMembers ?? visibleMembers.length;
+  const overflowCount = Math.max(0, memberCount - visibleMembers.length);
 
   return (
     <TouchableOpacity
@@ -126,19 +136,45 @@ export function MyCirclesRow({ circle, onPress }: MyCirclesRowProps) {
         </View>
       </View>
 
-      {/* 3. Right Section: Optional Member Avatars Bubble + Explore Action Pill */}
+      {/* 3. Right Section: Dynamic Joined-Member Avatars Bubble + Explore Action Pill */}
       <View style={styles.actionContainer}>
-        {circle.currentMembers > 1 && (
+        {memberCount > 0 && visibleMembers.length > 0 && (
           <View style={styles.avatarStackWrap}>
             <View style={styles.avatarStackPill}>
-              <Image
-                source={{ uri: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=80&q=80" }}
-                style={styles.stackedAvatar}
-              />
-              <Image
-                source={{ uri: "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=80&q=80" }}
-                style={[styles.stackedAvatar, styles.stackedAvatarOverlap]}
-              />
+              {visibleMembers.map((member, idx) => {
+                const hasMemberAvatar = Boolean(
+                  member.avatar && member.avatar.startsWith("http")
+                );
+                const initial = (member.name?.trim()?.[0] || "M").toUpperCase();
+                return hasMemberAvatar ? (
+                  <Image
+                    key={member.userId || String(idx)}
+                    source={{ uri: member.avatar! }}
+                    style={[
+                      styles.stackedAvatar,
+                      idx > 0 && styles.stackedAvatarOverlap,
+                    ]}
+                  />
+                ) : (
+                  <View
+                    key={member.userId || String(idx)}
+                    style={[
+                      styles.stackedAvatar,
+                      styles.stackedAvatarFallback,
+                      idx > 0 && styles.stackedAvatarOverlap,
+                    ]}
+                  >
+                    <Text style={styles.stackedAvatarInitial} allowFontScaling={false}>
+                      {initial}
+                    </Text>
+                  </View>
+                );
+              })}
+              {overflowCount > 0 && (
+                <Text style={styles.avatarOverflowText} allowFontScaling={false}>
+                  +{overflowCount}
+                </Text>
+              )}
             </View>
           </View>
         )}
@@ -269,6 +305,23 @@ const styles = StyleSheet.create({
   },
   stackedAvatarOverlap: {
     marginLeft: -4,
+  },
+  stackedAvatarFallback: {
+    backgroundColor: "#0B2253",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  stackedAvatarInitial: {
+    color: "#FFFFFF",
+    fontSize: 8,
+    fontWeight: "700",
+  },
+  avatarOverflowText: {
+    color: "#0B2253",
+    fontSize: 8.5,
+    fontWeight: "700",
+    marginLeft: 3,
+    marginRight: 2,
   },
   exploreBtn: {
     backgroundColor: "#C62229", // Ambrosia Brand Red

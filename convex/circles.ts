@@ -564,6 +564,49 @@ export const getPublicCircles = query({
   },
 });
 
+// Helper: compute live active member count & up to 3 real member avatars for a circle
+async function getCircleMemberPreview(ctx: any, circleId: any) {
+  const activeMembers = await ctx.db
+    .query("circleMembers")
+    .withIndex("by_circle_active", (q: any) =>
+      q.eq("circleId", circleId).eq("isActive", true)
+    )
+    .collect();
+
+  const memberCount = activeMembers.length;
+
+  // Resolve profiles for up to 8 members so we can prioritize ones with photos
+  const sampleMembers = activeMembers.slice(0, 8);
+  const resolved = await Promise.all(
+    sampleMembers.map(async (m: any) => {
+      const profile = await ctx.db
+        .query("profiles")
+        .withIndex("by_userId", (q: any) => q.eq("userId", m.userId))
+        .first();
+      const user = !profile?.name ? await ctx.db.get(m.userId) : null;
+      const rawAvatar = profile?.avatar;
+      const avatarUrl = rawAvatar
+        ? rawAvatar.startsWith("http")
+          ? rawAvatar
+          : await ctx.storage.getUrl(rawAvatar).catch(() => null)
+        : null;
+      return {
+        userId: m.userId,
+        name: profile?.name || user?.name || profile?.username || null,
+        avatar: avatarUrl ?? null,
+      };
+    })
+  );
+
+  // Put members with real photos first, then take up to 3
+  resolved.sort((a, b) => (b.avatar ? 1 : 0) - (a.avatar ? 1 : 0));
+
+  return {
+    memberCount,
+    memberAvatars: resolved.slice(0, 3),
+  };
+}
+
 // Get public active circles that a specific user/provider is a member of
 export const getCirclesByUserId = query({
   args: {
@@ -606,6 +649,8 @@ export const getCirclesByUserId = query({
             : await ctx.storage.getUrl(creatorProfile.avatar).catch(() => null)
           : null;
 
+        const memberPreview = await getCircleMemberPreview(ctx, circle._id);
+
         return {
           _id: circle._id,
           name: circle.name,
@@ -613,7 +658,8 @@ export const getCirclesByUserId = query({
           description: circle.description,
           category: circle.category,
           categories: circle.categories,
-          currentMembers: circle.currentMembers,
+          currentMembers: memberPreview.memberCount,
+          memberAvatars: memberPreview.memberAvatars,
           type: circle.type,
           accessType: circle.accessType,
           coverImage: coverImageUrl || undefined,
@@ -701,8 +747,12 @@ export const getMyCircles = query({
           .order("desc")
           .first();
 
+        const memberPreview = await getCircleMemberPreview(ctx, circle._id);
+
         return {
           ...circle,
+          currentMembers: memberPreview.memberCount,
+          memberAvatars: memberPreview.memberAvatars,
           coverImage: coverImageUrl ?? undefined,
           creator: {
             id: circle.creatorId,

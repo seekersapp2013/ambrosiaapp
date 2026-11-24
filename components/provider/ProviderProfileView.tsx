@@ -733,6 +733,7 @@ export function ProviderProfileView({
                       subtitle: circle.subtitle,
                       coverImage: circle.coverImage || circle.coverImageUrl || undefined,
                       currentMembers: circle.currentMembers ?? 0,
+                      memberAvatars: circle.memberAvatars ?? [],
                       creator: circle.creator ?? {
                         name: providerDisplayName,
                         username: publicProfile.username,
