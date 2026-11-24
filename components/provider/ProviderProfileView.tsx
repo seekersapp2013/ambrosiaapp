@@ -15,7 +15,7 @@ import { useQuery, useMutation, useConvexAuth } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
 import { useRouter } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons, FontAwesome } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
 
@@ -402,38 +402,100 @@ export function ProviderProfileView({
     }
     return (
       <View style={styles.listGap}>
-        {list.map((f) => {
-          const targetUserId = f.followerId || f.followingId || f.userId;
+        {list.map((f, index) => {
+          const targetUserId = f.id || f.followerId || f.followingId || f.userId;
+          const displayName = f.name || f.user?.name || f.profile?.name || "Ambrosia User";
+          const username = f.username || f.profile?.username;
+          const avatar = f.avatar || f.profile?.avatar;
+          const followedAt = f.followedAt || f.createdAt;
+          const subtitle = f.jobTitle || f.specialization || (username ? `@${username}` : null);
+          const starCount =
+            f.rating != null
+              ? Math.max(1, Math.min(5, Math.round(f.rating)))
+              : f.isProvider
+                ? 5
+                : 0;
+
           return (
             <TouchableOpacity
-              key={f._id}
-              style={[styles.followRow, { borderBottomColor: C.borderSubtle }]}
+              key={targetUserId || f._id || String(index)}
+              style={styles.followCard}
               onPress={() => {
                 if (targetUserId) {
                   router.push({ pathname: "/(tabs)/profile", params: { userId: targetUserId } } as any);
                 }
               }}
-              activeOpacity={0.75}
+              activeOpacity={0.82}
             >
-              <View style={[styles.followAvatar, { backgroundColor: C.bgElevated, borderColor: C.borderSubtle }]}>
-                {f.profile?.avatar ? (
-                  <Image source={{ uri: f.profile.avatar }} style={styles.followAvatarImg} accessible={false} />
+              {/* Left Side: Profile Image */}
+              <View style={styles.followPhotoPane}>
+                {avatar ? (
+                  <>
+                    <Image
+                      source={{ uri: avatar }}
+                      style={styles.followPhotoImg}
+                      resizeMode="cover"
+                      accessible={false}
+                    />
+                    <LinearGradient
+                      colors={["transparent", "rgba(3, 18, 64, 0.35)", "#031240"]}
+                      start={{ x: 0.55, y: 0.5 }}
+                      end={{ x: 1, y: 0.5 }}
+                      style={StyleSheet.absoluteFill}
+                    />
+                  </>
                 ) : (
-                  <Ionicons name="person" size={20} color={C.iconSecondary} />
+                  <View style={styles.followPhotoPlaceholder}>
+                    <Ionicons name="person" size={34} color="#559EFD" />
+                  </View>
                 )}
               </View>
-              <View style={styles.followInfo}>
-                <Text style={[styles.followName, { color: C.textPrimary }]} numberOfLines={1} allowFontScaling>
-                  {f.user?.name || f.profile?.name || "Unknown"}
+
+              {/* Right Side: Details (Provider Name, Stars, Role, Meta) aligned right */}
+              <View style={styles.followDetailsCol}>
+                <Text style={styles.followName} numberOfLines={2} allowFontScaling={false}>
+                  {displayName}
                 </Text>
-                {f.profile?.username ? (
-                  <Text style={[styles.followUsername, { color: C.textMuted }]} allowFontScaling>
-                    @{f.profile.username}
+
+                {subtitle ? (
+                  <Text style={styles.followSubtitle} numberOfLines={1} allowFontScaling={false}>
+                    {subtitle}
                   </Text>
                 ) : null}
-                {f.createdAt ? (
-                  <Text style={[styles.followTime, { color: C.textDisabled }]} allowFontScaling={false}>
-                    {timeAgo(f.createdAt)}
+
+                {starCount > 0 ? (
+                  <View style={styles.followRatingRow}>
+                    <View style={styles.followStarsRow}>
+                      {Array.from({ length: 5 }).map((_, idx) => (
+                        <FontAwesome
+                          key={idx}
+                          name="star"
+                          size={12}
+                          color={idx < starCount ? "#FBBF24" : "rgba(255,255,255,0.2)"}
+                        />
+                      ))}
+                    </View>
+                  </View>
+                ) : null}
+
+                {f.practiceLocation ? (
+                  <Text style={styles.followMetaText} numberOfLines={1} allowFontScaling={false}>
+                    {f.practiceLocation}
+                  </Text>
+                ) : null}
+
+                {f.isCertified ? (
+                  <View style={styles.followCertifiedBadge}>
+                    <Text style={styles.followCertifiedText} allowFontScaling={false}>
+                      Ambrosia Certified
+                    </Text>
+                    <Ionicons name="checkmark-circle" size={12} color="#FFFFFF" />
+                  </View>
+                ) : null}
+
+                {followedAt ? (
+                  <Text style={styles.followTime} allowFontScaling={false}>
+                    {timeAgo(followedAt)}
                   </Text>
                 ) : null}
               </View>
@@ -894,29 +956,93 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   chipText: { ...typeScale.caption, fontWeight: "600" as const, color: Colors.actionPrimary },
-  followRow: {
+  followCard: {
     flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.space3,
-    paddingVertical: spacing.space3,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.borderSubtle,
-  },
-  followAvatar: {
-    width: 44,
-    height: 44,
-    borderRadius: radius.radiusFull,
-    backgroundColor: Colors.bgElevated,
+    alignItems: "stretch",
+    backgroundColor: "#031240",
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: Colors.borderSubtle,
+    borderColor: "rgba(85, 158, 253, 0.55)",
+    overflow: "hidden",
+    minHeight: 112,
+  },
+  followPhotoPane: {
+    width: 108,
+    minHeight: 112,
+    backgroundColor: "#0A1D4D",
+    position: "relative",
+    overflow: "hidden",
+  },
+  followPhotoImg: {
+    width: "100%",
+    height: "100%",
+  },
+  followPhotoPlaceholder: {
+    flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    overflow: "hidden",
-    flexShrink: 0,
+    backgroundColor: "#0A1D4D",
   },
-  followAvatarImg: { width: 44, height: 44, borderRadius: radius.radiusFull },
-  followInfo: { flex: 1, gap: 2 },
-  followName: { ...typeScale.headingSM, fontSize: 14, color: Colors.textPrimary },
-  followUsername: { ...typeScale.bodySM, color: Colors.textMuted },
-  followTime: { ...typeScale.caption, color: Colors.textDisabled },
+  followDetailsCol: {
+    flex: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    alignItems: "flex-end",
+    justifyContent: "center",
+    gap: 4,
+  },
+  followName: {
+    fontFamily: "Roboto_700Bold",
+    fontSize: 15,
+    fontWeight: "700",
+    color: "#FFFFFF",
+    textAlign: "right",
+  },
+  followSubtitle: {
+    fontFamily: "Roboto_500Medium",
+    fontSize: 12,
+    fontWeight: "500",
+    color: "#93C5FD",
+    textAlign: "right",
+  },
+  followRatingRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    marginTop: 2,
+  },
+  followStarsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+  },
+  followMetaText: {
+    fontFamily: "Roboto_400Regular",
+    fontSize: 11.5,
+    color: "#B4C2D9",
+    textAlign: "right",
+  },
+  followCertifiedBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: "#00B33C",
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 2.5,
+    marginTop: 2,
+  },
+  followCertifiedText: {
+    fontFamily: "Roboto_700Bold",
+    fontSize: 9.5,
+    fontWeight: "700",
+    color: "#FFFFFF",
+  },
+  followTime: {
+    fontFamily: "Roboto_400Regular",
+    fontSize: 11,
+    color: "#7E93B8",
+    textAlign: "right",
+    marginTop: 2,
+  },
 });

@@ -57,6 +57,48 @@ export const followUser = mutation({
   },
 });
 
+// Helper to enrich a followed/follower user with profile + provider metadata
+async function resolveFollowUserSummary(
+  ctx: any,
+  targetUserId: any,
+  followedAt: number
+) {
+  const user = await ctx.db.get(targetUserId);
+  if (!user) return null;
+
+  const profile = await ctx.db
+    .query("profiles")
+    .withIndex("by_userId", (q: any) => q.eq("userId", targetUserId))
+    .first();
+
+  const subscriber = await ctx.db
+    .query("bookingSubscribers")
+    .withIndex("by_user", (q: any) => q.eq("userId", targetUserId))
+    .first();
+
+  const rawAvatar = profile?.avatar;
+  const avatarUrl = rawAvatar
+    ? rawAvatar.startsWith("http")
+      ? rawAvatar
+      : await ctx.storage.getUrl(rawAvatar).catch(() => null)
+    : null;
+
+  return {
+    id: user._id,
+    name: profile?.name || user.name || profile?.username || "Ambrosia User",
+    username: profile?.username ?? null,
+    avatar: avatarUrl,
+    followedAt,
+    isProvider: Boolean(subscriber),
+    isCertified: Boolean(subscriber),
+    jobTitle: subscriber?.jobTitle ?? null,
+    specialization: subscriber?.specialization ?? null,
+    practiceLocation:
+      (subscriber as any)?.practiceLocation ?? profile?.detectedCountry ?? null,
+    rating: (subscriber as any)?.averageRating ?? (subscriber ? 5 : null),
+  };
+}
+
 // Get followers of a user
 export const getFollowers = query({
   args: { userId: v.id("users") },
@@ -66,26 +108,13 @@ export const getFollowers = query({
       .withIndex("by_following", (q) => q.eq("followingId", args.userId))
       .collect();
 
-    // Get follower details
     const followers = await Promise.all(
-      follows.map(async (follow) => {
-        const user = await ctx.db.get(follow.followerId);
-        const profile = await ctx.db
-          .query("profiles")
-          .filter((q) => q.eq(q.field("userId"), follow.followerId))
-          .first();
-
-        return {
-          id: user?._id,
-          name: user?.name || profile?.name,
-          username: profile?.username,
-          avatar: profile?.avatar,
-          followedAt: follow.createdAt,
-        };
-      })
+      follows.map((follow) =>
+        resolveFollowUserSummary(ctx, follow.followerId, follow.createdAt)
+      )
     );
 
-    return followers.filter(f => f.id);
+    return followers.filter((f): f is NonNullable<typeof f> => f !== null);
   },
 });
 
@@ -98,26 +127,13 @@ export const getFollowing = query({
       .withIndex("by_follower", (q) => q.eq("followerId", args.userId))
       .collect();
 
-    // Get following details
     const following = await Promise.all(
-      follows.map(async (follow) => {
-        const user = await ctx.db.get(follow.followingId);
-        const profile = await ctx.db
-          .query("profiles")
-          .filter((q) => q.eq(q.field("userId"), follow.followingId))
-          .first();
-
-        return {
-          id: user?._id,
-          name: user?.name || profile?.name,
-          username: profile?.username,
-          avatar: profile?.avatar,
-          followedAt: follow.createdAt,
-        };
-      })
+      follows.map((follow) =>
+        resolveFollowUserSummary(ctx, follow.followingId, follow.createdAt)
+      )
     );
 
-    return following.filter(f => f.id);
+    return following.filter((f): f is NonNullable<typeof f> => f !== null);
   },
 });
 
