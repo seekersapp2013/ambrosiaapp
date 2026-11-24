@@ -746,11 +746,11 @@ export function StandaloneReferralCreationForm({
               )}
             </View>
 
-            {/* Circle creation notice */}
+            {/* Booking handoff notice */}
             <View style={styles.circleNotice}>
-              <Ionicons name="people-circle-outline" size={16} color={Colors.statusWarning} />
+              <Ionicons name="calendar-outline" size={16} color={Colors.statusInfo} />
               <Text style={styles.circleNoticeText} allowFontScaling={false}>
-                Once the patient selects an expert, a private circle will be created for all three of you to communicate.
+                Once the patient selects one of your suggested providers, they will book a consultation directly and your clinical note &amp; referral timeline will be attached to the new booking.
               </Text>
             </View>
 

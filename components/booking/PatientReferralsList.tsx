@@ -270,8 +270,11 @@ export function PatientReferralsList() {
         referralId: referralId as any,
         selectedExpertId: expertId as any,
       });
-      // Navigate to the provider's calendar with referralId param
-      router.push(`/(tabs)/booking/${expertId}?referralId=${referralId}` as any);
+      // Navigate straight into booking the selected provider with referralId linked
+      router.push({
+        pathname: "/(tabs)/booking/[id]",
+        params: { id: expertId, referralId, startStep: "mode" },
+      } as any);
     } catch {
       // silently ignore — card will reset
     }

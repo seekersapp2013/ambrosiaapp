@@ -252,6 +252,8 @@ export default function TabsLayout() {
           <Tabs.Screen name="booking/settings"        options={{ href: null, headerShown: false }} />
           <Tabs.Screen name="booking/provider-signup" options={{ href: null, headerShown: false }} />
           <Tabs.Screen name="booking/events"          options={{ href: null, headerShown: false }} />
+          <Tabs.Screen name="booking/browse-events"   options={{ href: null, headerShown: false }} />
+          <Tabs.Screen name="booking/provider-dashboard" options={{ href: null, headerShown: false }} />
           <Tabs.Screen name="booking/my-sessions"     options={{ href: null, headerShown: false }} />
           <Tabs.Screen name="booking/booking-detail"  options={{ href: null, headerShown: false }} />
           <Tabs.Screen name="booking/[id]"            options={{ href: null, headerShown: false }} />

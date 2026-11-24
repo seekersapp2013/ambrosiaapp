@@ -36,7 +36,6 @@ import { MobileCard } from "@/components/MobileCard";
 // ─── Types ───────────────────────────────────────────────────────────────────
 export interface ReferralTimelineProps {
   referralId: string;
-  onNavigateToCircle?: (circleId: string) => void;
   onNavigateToBooking?: (providerId: string) => void;
 }
 
@@ -87,7 +86,6 @@ function formatPrice(p: number, currency: string = "USD"): string {
 
 export function ReferralTimeline({
   referralId,
-  onNavigateToCircle,
   onNavigateToBooking,
 }: ReferralTimelineProps) {
   const router = useRouter();
@@ -101,7 +99,6 @@ export function ReferralTimeline({
     "originating-session": true,
     "referral-created": true,
     "provider-chosen": true,
-    "care-circle": true,
     "followup-booking": true,
     "commission-paid": true,
   });
@@ -133,7 +130,6 @@ export function ReferralTimeline({
     suggestedExpertsDetails,
     originatingSession,
     followUpBooking,
-    referralCircle,
     transaction,
   } = data;
 
@@ -398,82 +394,7 @@ export function ReferralTimeline({
     ),
   });
 
-  // ─── 4. Care Team Private Circle Event ─────────────────────────────────────
-  const circleReady = !!referralCircle || (isAccepted && !isDeclined);
-  const circleTs = referralCircle?.createdAt ?? chosenTs;
-  const circleDate = formatFullDate(circleTs);
-
-  events.push({
-    id: "care-circle",
-    title: referralCircle
-      ? `3-Way Private Care Circle: ${referralCircle.name}`
-      : isAccepted
-      ? "Setting up Private 3-Way Care Circle…"
-      : "Care Team Circle Pending Provider Selection",
-    category: "CARE TEAM CIRCLE",
-    timestamp: circleTs,
-    formattedDate: circleDate.date,
-    formattedTime: circleDate.time,
-    relativeLabel: "Step 4",
-    status: referralCircle ? "COMPLETED" : isAccepted ? "ACTIVE" : "PENDING",
-    icon: "chatbubbles-outline",
-    iconBg: "rgba(139, 104, 48, 0.2)",
-    iconColor: Colors.amber,
-    accentColor: Colors.amber,
-    details: (
-      <View style={styles.eventDetailCard}>
-        {referralCircle ? (
-          <View style={styles.circleDetailsWrap}>
-            <View style={styles.circleHeaderRow}>
-              <Ionicons name="lock-closed" size={14} color={Colors.amber} />
-              <Text style={styles.circleTypeLabel} allowFontScaling={false}>
-                PRIVATE 3-WAY CARE CIRCLE
-              </Text>
-              <View style={styles.membersCountTag}>
-                <Ionicons name="people" size={10} color={Colors.textSecondary} />
-                <Text style={styles.membersCountText} allowFontScaling={false}>
-                  {referralCircle.currentMembers} Members
-                </Text>
-              </View>
-            </View>
-
-            <Text style={styles.circleDesc} allowFontScaling={false}>
-              Collaborative workspace connecting {displayName(patient.profile)}, referring provider {displayName(referringExpert.profile)}, and chosen provider {selectedExpert ? displayName(selectedExpert.profile) : "selected expert"}.
-            </Text>
-
-            <TouchableOpacity
-              style={styles.openChatBtn}
-              onPress={() => {
-                if (onNavigateToCircle) {
-                  onNavigateToCircle(referralCircle._id);
-                } else {
-                  router.push({
-                    pathname: "/(tabs)/circle-chat",
-                    params: { circleId: referralCircle._id },
-                  } as any);
-                }
-              }}
-              activeOpacity={0.8}
-              accessibilityRole="button"
-              accessibilityLabel="Open Private Care Circle Chat"
-            >
-              <Ionicons name="chatbubbles" size={16} color="#FFFFFF" />
-              <Text style={styles.openChatBtnText} allowFontScaling={false}>
-                Open Care Circle Chat
-              </Text>
-              <Ionicons name="arrow-forward" size={14} color="#FFFFFF" />
-            </TouchableOpacity>
-          </View>
-        ) : (
-          <Text style={styles.mutedStepNote} allowFontScaling={false}>
-            A private care team circle will be automatically provisioned as soon as provider selection is confirmed.
-          </Text>
-        )}
-      </View>
-    ),
-  });
-
-  // ─── 5. Follow-Up Booking Event ────────────────────────────────────────────
+  // ─── 4. Follow-Up Booking Event ────────────────────────────────────────────
   const bookingTs = followUpBooking?.createdAt ?? (followUpBooking?.sessionDate ? new Date(followUpBooking.sessionDate).getTime() : chosenTs);
   const bookingDate = formatFullDate(bookingTs);
   const isBooked = !!followUpBooking || !!referral.bookingId;
@@ -487,7 +408,7 @@ export function ReferralTimeline({
     timestamp: bookingTs,
     formattedDate: bookingDate.date,
     formattedTime: bookingDate.time,
-    relativeLabel: "Step 5",
+    relativeLabel: "Step 4",
     status: followUpBooking ? (followUpBooking.status === "COMPLETED" ? "COMPLETED" : "ACTIVE") : "PENDING",
     icon: "calendar-clear-outline",
     iconBg: "rgba(59, 130, 246, 0.15)",
@@ -552,7 +473,7 @@ export function ReferralTimeline({
     ),
   });
 
-  // ─── 6. Referral Commission Settlement Event ──────────────────────────────
+  // ─── 5. Referral Commission Settlement Event ──────────────────────────────
   const isCommissionPaid = referral.commissionPaid;
   const commTs = referral.completedAt ?? referral.updatedAt ?? bookingTs;
   const commDate = formatFullDate(commTs);
@@ -568,7 +489,7 @@ export function ReferralTimeline({
     timestamp: commTs,
     formattedDate: commDate.date,
     formattedTime: commDate.time,
-    relativeLabel: "Step 6",
+    relativeLabel: "Step 5",
     status: isCommissionPaid ? "COMPLETED" : referral.commissionAmount ? "ACTIVE" : "PENDING",
     icon: "cash-outline",
     iconBg: isCommissionPaid ? "rgba(34, 197, 94, 0.15)" : "rgba(198, 34, 41, 0.12)",

@@ -8,7 +8,7 @@
  *   - Selected expert  — sees patient, health note, and referral context
  */
 
-import React from "react";
+import React, { useState } from "react";
 import {
   View,
   Text,
@@ -19,7 +19,7 @@ import {
 } from "react-native";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import { useQuery } from "convex/react";
+import { useQuery, useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Colors } from "@/tokens/colors";
 import { typeScale } from "@/tokens/typography";
@@ -154,18 +154,14 @@ function PersonCard({
 export default function ReferralDetailScreen() {
   const router = useRouter();
   const { referralId } = useLocalSearchParams<{ referralId: string }>();
+  const [selectingExpertId, setSelectingExpertId] = useState<string | null>(null);
 
   const referral = useQuery(
     api.referrals.getReferralById,
     referralId ? { referralId: referralId as any } : "skip"
   );
   const me = useQuery(api.profiles.getMyProfile, {});
-
-  // Fetch the referral circle once the referral is loaded and has a circleId
-  const referralCircle = useQuery(
-    api.referrals.getReferralCircle,
-    referralId ? { referralId: referralId as any } : "skip"
-  );
+  const selectExpertFromReferral = useMutation(api.referrals.selectExpertFromReferral);
 
   const isLoading = referral === undefined || me === undefined;
 
@@ -211,14 +207,30 @@ export default function ReferralDetailScreen() {
   const isReferringExpert = referral.referringExpert?.id === (me as any)?.userId;
   const isSelectedExpert  = referral.selectedExpert?.id  === (me as any)?.userId;
 
-  // Circle is ready once it exists (created after patient selects an expert)
-  const circleReady = !!referralCircle?._id;
-
   const canBook =
     isPatient &&
     status === "ACCEPTED" &&
     referral.selectedExpert &&
     !referral.bookingId;
+
+  async function handleSelectAndBook(expertId: string) {
+    if (!referralId || selectingExpertId) return;
+    setSelectingExpertId(expertId);
+    try {
+      await selectExpertFromReferral({
+        referralId: referralId as any,
+        selectedExpertId: expertId as any,
+      });
+      router.push({
+        pathname: "/(tabs)/booking/[id]",
+        params: { id: expertId, referralId: String(referralId), startStep: "mode" },
+      } as any);
+    } catch {
+      // ignore — state resets in finally
+    } finally {
+      setSelectingExpertId(null);
+    }
+  }
 
   return (
     <AppBackground>
@@ -262,16 +274,10 @@ export default function ReferralDetailScreen() {
           {referralId && (
             <ReferralTimeline
               referralId={referralId as string}
-              onNavigateToCircle={(circleId) =>
-                router.push({
-                  pathname: "/(tabs)/circle-chat",
-                  params: { circleId },
-                } as any)
-              }
               onNavigateToBooking={(providerId) =>
                 router.push({
                   pathname: "/(tabs)/booking/[id]",
-                  params: { id: providerId, referralId: referral._id },
+                  params: { id: providerId, referralId: referral._id, startStep: "mode" },
                 } as any)
               }
             />
@@ -377,103 +383,25 @@ export default function ReferralDetailScreen() {
             </View>
           )}
 
-          {/* ── Private Circle CTA (ACCEPTED or COMPLETED) ────── */}
-          {circleReady && (status === "ACCEPTED" || status === "COMPLETED") && (
-            <View style={styles.section}>
-              <SectionTitle title="Private Circle" />
-              <TouchableOpacity
-                style={styles.circleCard}
-                onPress={() =>
-                  router.push({
-                    pathname: "/(tabs)/circle-chat",
-                    params: { circleId: referralCircle!._id },
-                  } as any)
-                }
-                activeOpacity={0.82}
-                accessibilityRole="button"
-                accessibilityLabel="Open referral circle chat"
-              >
-                {/* Icon */}
-                <View style={styles.circleCardIcon}>
-                  <Ionicons name="git-network-outline" size={22} color={Colors.statusWarning} />
-                </View>
-
-                {/* Info */}
-                <View style={styles.circleCardInfo}>
-                  <Text style={styles.circleCardName} numberOfLines={1} allowFontScaling={false}>
-                    {referralCircle!.name}
-                  </Text>
-                  <Text style={styles.circleCardSub} allowFontScaling={false}>
-                    Private · {referralCircle!.currentMembers} members · Free
-                  </Text>
-                </View>
-
-                {/* Open chat chevron */}
-                <View style={styles.circleCardAction}>
-                  <Text style={styles.circleCardActionText} allowFontScaling={false}>Open Chat</Text>
-                  <Ionicons name="chevron-forward" size={14} color={Colors.actionPrimary} />
-                </View>
-              </TouchableOpacity>
-
-              {/* Context blurb for each role */}
-              {isPatient && (
-                <View style={styles.circleTip}>
-                  <Ionicons name="information-circle-outline" size={13} color={Colors.statusInfo} />
-                  <Text style={styles.circleTipText} allowFontScaling={false}>
-                    Both your providers are in this circle. Use it to share updates and ask questions.
-                  </Text>
-                </View>
-              )}
-              {isReferringExpert && (
-                <View style={styles.circleTip}>
-                  <Ionicons name="information-circle-outline" size={13} color={Colors.statusInfo} />
-                  <Text style={styles.circleTipText} allowFontScaling={false}>
-                    Share notes or resources with your patient and the selected provider here.
-                  </Text>
-                </View>
-              )}
-              {isSelectedExpert && (
-                <View style={styles.circleTip}>
-                  <Ionicons name="information-circle-outline" size={13} color={Colors.statusInfo} />
-                  <Text style={styles.circleTipText} allowFontScaling={false}>
-                    Collaborate with the referring provider and communicate with your patient here.
-                  </Text>
-                </View>
-              )}
-            </View>
-          )}
-
-          {/* Circle pending notice (status ACCEPTED but circle not yet created) */}
-          {!circleReady && status === "ACCEPTED" && (
-            <View style={styles.circlePendingBanner}>
-              <ActivityIndicator size="small" color={Colors.statusWarning} />
-              <Text style={styles.circlePendingText} allowFontScaling={false}>
-                Private circle is being set up…
-              </Text>
-            </View>
-          )}
-
           {/* ── Suggested experts list (patient view, pending only) ── */}
           {isPatient && status === "PENDING" && (referral as any).suggestedExpertsDetails?.length > 0 && (
             <View style={styles.section}>
-              <SectionTitle title="Suggested Experts" />
+              <SectionTitle title="Choose a Suggested Expert" />
               {((referral as any).suggestedExpertsDetails ?? []).map((expert: any) => {
                 const price =
                   expert.subscription?.oneOnOnePrice ??
                   expert.subscription?.sessionPrice ??
                   0;
+                const isSelecting = selectingExpertId === expert.id;
                 return (
                   <TouchableOpacity
                     key={expert.id}
                     style={styles.expertCard}
-                    onPress={() =>
-                      router.push(
-                        `/(tabs)/booking/${expert.id}?referralId=${referralId}` as any
-                      )
-                    }
+                    onPress={() => handleSelectAndBook(expert.id)}
+                    disabled={!!selectingExpertId}
                     activeOpacity={0.82}
                     accessibilityRole="button"
-                    accessibilityLabel={`View ${displayName(expert.profile)}`}
+                    accessibilityLabel={`Select and book ${displayName(expert.profile)}`}
                   >
                     <View style={styles.expertAvatar}>
                       <Text style={styles.expertAvatarInitial} allowFontScaling={false}>
@@ -491,7 +419,11 @@ export default function ReferralDetailScreen() {
                         {formatPrice(price)}/hr
                       </Text>
                     </View>
-                    <Ionicons name="chevron-forward" size={18} color={Colors.iconSecondary} />
+                    {isSelecting ? (
+                      <ActivityIndicator size="small" color={Colors.actionPrimary} />
+                    ) : (
+                      <Ionicons name="chevron-forward" size={18} color={Colors.iconSecondary} />
+                    )}
                   </TouchableOpacity>
                 );
               })}
@@ -504,9 +436,14 @@ export default function ReferralDetailScreen() {
               <PrimaryButton
                 label="Book Session Now"
                 onPress={() =>
-                  router.push(
-                    `/(tabs)/booking/${referral.selectedExpert!.id}?referralId=${referralId}` as any
-                  )
+                  router.push({
+                    pathname: "/(tabs)/booking/[id]",
+                    params: {
+                      id: referral.selectedExpert!.id,
+                      referralId: String(referralId),
+                      startStep: "mode",
+                    },
+                  } as any)
                 }
                 icon={<Ionicons name="calendar-outline" size={18} color="#FFFFFF" />}
               />
@@ -514,13 +451,24 @@ export default function ReferralDetailScreen() {
           )}
 
           {/* ── Already booked notice ─────────────────────────── */}
-          {isPatient && referral.bookingId && (
-            <View style={styles.bookedBanner}>
+          {referral.bookingId && (
+            <TouchableOpacity
+              style={styles.bookedBanner}
+              onPress={() =>
+                router.push(
+                  `/(tabs)/booking/booking-detail?bookingId=${referral.bookingId}` as any
+                )
+              }
+              activeOpacity={0.85}
+              accessibilityRole="button"
+              accessibilityLabel="View booked follow-up session"
+            >
               <Ionicons name="checkmark-circle-outline" size={16} color={Colors.statusSuccess} />
               <Text style={styles.bookedBannerText} allowFontScaling={false}>
-                Session booked. Check your booking history for details.
+                Follow-up session booked — tap to view booking details &amp; timeline.
               </Text>
-            </View>
+              <Ionicons name="chevron-forward" size={16} color={Colors.statusSuccess} />
+            </TouchableOpacity>
           )}
         </MobileCard>
       </ScrollView>

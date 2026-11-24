@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ambrosia — Booking UI/UX Redesign Prototype</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="studio-shell">
+    <!-- ================================================================
+         Left Sidebar: Flow Switcher & Requirements Verification (i – vi)
+         ================================================================ -->
+    <aside class="studio-sidebar" aria-label="UX Redesign Controls">
+      <div class="studio-brand">
+        <img src="../assets/images/logo.png" alt="Ambrosia Logo" onerror="this.style.display='none'" />
+        <div>
+          <h1>Booking UX Redesign</h1>
+          <p>Ambrosia Brand Guide v2 · Navy Health</p>
+        </div>
+      </div>
+
+      <div>
+        <div class="studio-section-label">Switch Active Flow</div>
+        <div class="flow-switcher" role="tablist" aria-label="User or Provider Flow">
+          <button id="studioFlowPatient" class="flow-btn active" role="tab" aria-selected="true" onclick="setFlow('patient', 'find')">
+            Flow 1: User
+            <span>Book · Events · Referrals</span>
+          </button>
+          <button id="studioFlowProvider" class="flow-btn" role="tab" aria-selected="false" onclick="setFlow('provider', 'dashboard')">
+            Flow 2: Provider
+            <span>Studio · Events · Referrals</span>
+          </button>
+        </div>
+      </div>
+
+      <div>
+        <div class="studio-section-label">Requirements Map (Click to Jump)</div>
+        <nav class="req-list" aria-label="Booking requirements checklist">
+          <button class="req-item" data-req="i" onclick="jumpTo('patient', 'my-bookings')">
+            <span class="req-num">i</span>
+            <span class="req-item-text">
+              <strong>User: My Bookings</strong>
+              <small>Top pill tab + upcoming banner — 1-on-1 sessions &amp; booked events with Join / Reschedule / Cancel.</small>
+            </span>
+          </button>
+
+          <button class="req-item" data-req="ii" onclick="jumpTo('patient', 'referrals')">
+            <span class="req-num">ii</span>
+            <span class="req-item-text">
+              <strong>User: My Referrals</strong>
+              <small>Dedicated Referrals pill with unread badge — pick from 3 suggested specialists &amp; book directly.</small>
+            </span>
+          </button>
+
+          <button class="req-item" data-req="iii" onclick="jumpTo('provider', 'dashboard')">
+            <span class="req-num">iii</span>
+            <span class="req-item-text">
+              <strong>Provider: Booking Dashboard</strong>
+              <small>Role switcher → Provider Studio: KPIs, tier badge, Confirm / Decline &amp; Refund requests, Settings.</small>
+            </span>
+          </button>
+
+          <button class="req-item" data-req="iv" onclick="jumpTo('provider', 'referrals')">
+            <span class="req-num">iv</span>
+            <span class="req-item-text">
+              <strong>Provider: Referrals &amp; Create</strong>
+              <small>Sent (10% commission) &amp; Received (with private clinical note) + 4-step Create Referral wizard.</small>
+            </span>
+          </button>
+
+          <button class="req-item" data-req="v" onclick="jumpTo('patient', 'events')">
+            <span class="req-num">v</span>
+            <span class="req-item-text">
+              <strong>User: Browse Available Events</strong>
+              <small>Events tab powered by getPublicEvents — filter Video Live / Audio Room / Free &amp; Reserve Spot.</small>
+            </span>
+          </button>
+
+          <button class="req-item" data-req="vi" onclick="jumpTo('provider', 'events', { openCreateEvent: true })">
+            <span class="req-num">vi</span>
+            <span class="req-item-text">
+              <strong>Provider: Create an Event</strong>
+              <small>4-step wizard (Details → Schedule → Capacity &amp; Price → Video/Audio &amp; Visibility) live-synced to Flow 1.</small>
+            </span>
+          </button>
+        </nav>
+      </div>
+
+      <div class="studio-note">
+        <strong>Live Sync Between Flows:</strong><br />
+        Actions you perform here share live state! Publish an event or send a referral in <strong>Flow 2</strong>, then switch to <strong>Flow 1</strong> to see it immediately. Book a doctor in <strong>Flow 1</strong>, then confirm or decline &amp; refund it in <strong>Flow 2</strong>.
+      </div>
+    </aside>
+
+    <!-- ================================================================
+         Right Stage: Interactive Mobile App Frame (390 x 820)
+         ================================================================ -->
+    <main class="studio-stage">
+      <div class="stage-toolbar">
+        <div class="stage-pill">
+          <span class="dot"></span>
+          <span id="stageBreadcrumb">Flow 1 · User / Patient · Find Care</span>
+        </div>
+        <div class="stage-pill" id="stageBackendHook">
+          Convex: <code>bookingSubscribers.getProvidersWithPagination</code>
+        </div>
+      </div>
+
+      <section class="phone-frame" aria-label="Ambrosia Mobile App Preview">
+        <!-- Top Navigation Bar (Matches TopNav variant="feed" feedLabel="BOOKING") -->
+        <header class="top-nav">
+          <div class="top-nav-left">
+            <img class="brand-mark" src="../assets/images/logo.png" alt="Ambrosia" onerror="this.style.display='none'" />
+            <div class="welcome-text">
+              <span>Welcome</span>
+              <strong id="headerUserName">Adebola</strong>
+            </div>
+          </div>
+
+          <div class="feed-label">BOOKING</div>
+
+          <div class="top-nav-right">
+            <button class="icon-circle-btn" title="Theme Toggle" aria-label="Toggle theme" onclick="showToast('Navy Health Dark Theme active (Brand Guide v2)')">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+            </button>
+            <button class="icon-circle-btn" title="Notifications" aria-label="Notifications" onclick="showToast('2 booking updates · 1 new referral')">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+              <span class="notif-badge" id="notifCount">3</span>
+            </button>
+            <img class="top-avatar" src="../assets/images/profile.png" alt="Profile" onerror="this.style.background='#0E2963'" />
+          </div>
+        </header>
+
+        <!-- In-App Role Mode Switcher (Shown for accounts with active provider subscription) -->
+        <div class="role-bar-wrap" id="inAppRoleBar">
+          <div class="role-switcher" role="tablist" aria-label="Patient or Provider Mode">
+            <button id="inAppPatientBtn" class="role-pill active" role="tab" onclick="setFlow('patient', 'find')">
+              <span>Patient Mode</span>
+            </button>
+            <button id="inAppProviderBtn" class="role-pill" role="tab" onclick="setFlow('provider', 'dashboard')">
+              <span>Provider Studio</span>
+              <span class="pill-count" id="providerPendingPill">2</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Horizontal Sub-Tab Pills (Matches Learn Screen Pill Pattern) -->
+        <nav class="sub-tabs-wrap" id="subTabsNav" aria-label="Booking sections"></nav>
+
+        <!-- Dynamic Scrollable Screen Content -->
+        <div class="app-scroll" id="appContent"></div>
+
+        <!-- Context FAB (Rendered dynamically on Provider Events / Referrals) -->
+        <button id="fabBtn" class="fab-btn" style="display:none;" aria-label="Quick Create">+</button>
+
+        <!-- Bottom Tab Bar (5 Tabs: FOR YOU · LEARN · CIRCLE · WALLET · BOOKING) -->
+        <footer class="bottom-tab-bar" role="navigation" aria-label="Main app tabs">
+          <button class="tab-item" onclick="showToast('Switching to FOR YOU feed')">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+            <span>FOR YOU</span>
+          </button>
+          <button class="tab-item" onclick="showToast('Switching to LEARN courses')">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+            <span>LEARN</span>
+          </button>
+          <button class="tab-item" onclick="showToast('Switching to CIRCLES community')">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg>
+            <span>CIRCLE</span>
+          </button>
+          <button class="tab-item" onclick="showToast('Wallet Balance: ₦85,000 ($55 USD)')">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+            <span>WALLET</span>
+          </button>
+          <button class="tab-item active" aria-current="page" onclick="resetCurrentFlowRoot()">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            <span>BOOKING</span>
+          </button>
+        </footer>
+
+        <!-- Bottom Sheet Modal (Create Event, Create Referral, Confirm/Decline, Event Detail) -->
+        <div class="sheet-overlay" id="sheetOverlay" onclick="handleOverlayClick(event)">
+          <div class="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+            <div class="sheet-handle"></div>
+            <div class="sheet-header">
+              <h3 id="sheetTitle">Modal</h3>
+              <button class="icon-circle-btn" onclick="closeSheet()" aria-label="Close">✕</button>
+            </div>
+            <div id="sheetBody"></div>
+          </div>
+        </div>
+
+        <!-- Toast Notification -->
+        <div class="toast" id="toastEl" role="status" aria-live="polite"></div>
+      </section>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

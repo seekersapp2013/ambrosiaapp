@@ -156,6 +156,8 @@ export const createBooking = mutation({
       // Circle-scoped booking fields
       circleId: resolvedCircleId,
       isCircleOnly: isCircleOnly || undefined,
+      // Referral-linked booking field
+      referralId: args.referralId,
       categoryIds: args.categoryIds,
       categories: args.categories,
       consultationMode: args.consultationMode,
@@ -164,19 +166,29 @@ export const createBooking = mutation({
       createdAt: now
     });
 
-    // If this booking originated from a referral, link them together
+    // If this booking originated from a referral, link them together (no circle created)
     if (args.referralId) {
       try {
         const referral = await ctx.db.get(args.referralId);
-        if (
+        const canLinkAccepted =
           referral &&
           referral.status === "ACCEPTED" &&
           referral.selectedExpertId === args.providerId &&
           referral.patientId === userId &&
-          !referral.bookingId
-        ) {
+          !referral.bookingId;
+
+        const canAcceptAndLink =
+          referral &&
+          referral.status === "PENDING" &&
+          referral.suggestedExperts.includes(args.providerId) &&
+          referral.patientId === userId &&
+          !referral.bookingId;
+
+        if (canLinkAccepted || canAcceptAndLink) {
           const commissionAmount = totalAmount * referral.commissionRate;
           await ctx.db.patch(args.referralId, {
+            selectedExpertId: args.providerId,
+            status: "ACCEPTED",
             bookingId,
             commissionAmount,
             commissionCurrency: currency,
@@ -1244,8 +1256,51 @@ export const getBookingById = query({
       .withIndex("by_userId", (q) => q.eq("userId", booking.clientId))
       .first();
 
+    // Look up linked referral (either via booking.referralId or referral.bookingId)
+    let linkedReferral = booking.referralId
+      ? await ctx.db.get(booking.referralId)
+      : null;
+
+    if (!linkedReferral) {
+      linkedReferral = await ctx.db
+        .query("referrals")
+        .withIndex("by_patient", (q) => q.eq("patientId", booking.clientId))
+        .filter((q) => q.eq(q.field("bookingId"), booking._id))
+        .first();
+    }
+
+    let referralContext = null;
+    if (linkedReferral) {
+      const referringProfile = await ctx.db
+        .query("profiles")
+        .withIndex("by_userId", (q) => q.eq("userId", linkedReferral!.referringExpertId))
+        .first();
+
+      const referringSub = await ctx.db
+        .query("bookingSubscribers")
+        .withIndex("by_user", (q) => q.eq("userId", linkedReferral!.referringExpertId))
+        .first();
+
+      const canSeeHealthNote =
+        userId === linkedReferral.selectedExpertId ||
+        userId === linkedReferral.referringExpertId ||
+        userId === booking.providerId;
+
+      referralContext = {
+        referralId: linkedReferral._id,
+        title: linkedReferral.title,
+        status: linkedReferral.status,
+        referringExpertName:
+          referringProfile?.name ?? referringProfile?.username ?? "Referring Provider",
+        referringExpertTitle: referringSub?.jobTitle ?? null,
+        healthNote: canSeeHealthNote ? linkedReferral.healthNote : undefined,
+      };
+    }
+
     return {
       ...booking,
+      isProvider: booking.providerId === userId,
+      referralContext,
       provider: {
         id: booking.providerId,
         name: providerProfile?.name,

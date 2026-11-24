@@ -8,12 +8,16 @@ import {
   TextInput,
   Image,
   ImageSourcePropType,
+  ActivityIndicator,
 } from "react-native";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { AppBackground } from "@/components/AppBackground";
 import { TopNav } from "@/components/TopNav";
 import { useTabBarHeight } from "@/utils/useDeviceClass";
+import { useIsApprovedProvider } from "@/hooks/useIsApprovedProvider";
+import { PatientFlowTabs } from "@/components/booking/BookingFlowNav";
+import { ProviderDashboardContent } from "@/app/(tabs)/booking/provider-dashboard";
 
 interface SpecialtyItem {
   id: string;
@@ -126,7 +130,25 @@ const SPECIALTIES: SpecialtyItem[] = [
 export default function BookingScreen() {
   const router = useRouter();
   const tabBarHeight = useTabBarHeight();
+  const { isApprovedProvider, isLoading: isRoleLoading } = useIsApprovedProvider();
   const [searchQuery, setSearchQuery] = useState("");
+
+  if (isRoleLoading) {
+    return (
+      <AppBackground>
+        <View style={styles.container}>
+          <TopNav variant="feed" feedLabel="BOOKING" />
+          <View style={styles.roleLoadingWrap}>
+            <ActivityIndicator size="large" color="#00E600" />
+          </View>
+        </View>
+      </AppBackground>
+    );
+  }
+
+  if (isApprovedProvider) {
+    return <ProviderDashboardContent />;
+  }
 
   const handleSearchSubmit = () => {
     const trimmed = searchQuery.trim();
@@ -155,6 +177,7 @@ export default function BookingScreen() {
     <AppBackground>
       <View style={styles.container}>
         <TopNav variant="feed" feedLabel="BOOKING" />
+        <PatientFlowTabs active="find" />
 
         <ScrollView
           style={styles.scroll}
@@ -257,6 +280,11 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     width: "100%",
+  },
+  roleLoadingWrap: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
   },
   scroll: {
     flex: 1,

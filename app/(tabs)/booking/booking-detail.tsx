@@ -26,6 +26,7 @@ import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import { PrimaryButton, DestructiveButton, SecondaryButton } from "@/components/ui/Button";
 import { BottomSheet } from "@/components/ui/BottomSheet";
 import { ReferralCreationForm } from "@/components/booking/ReferralCreationForm";
+import { ReferralTimeline } from "@/components/booking/ReferralTimeline";
 
 const STATUS_COLOR: Record<string, string> = {
   CONFIRMED: Colors.statusSuccess, PENDING:   Colors.statusWarning,
@@ -323,6 +324,57 @@ export default function BookingDetailScreen() {
             </View>
           )}
 
+          {/* ── Referral Context, Provider A Clinical Note & Timeline ── */}
+          {(booking as any).referralContext && (
+            <View style={styles.referralSection}>
+              <View style={styles.referralContextCard}>
+                <View style={styles.referralContextHeader}>
+                  <Ionicons name="git-network-outline" size={16} color="#559EFD" />
+                  <Text style={styles.referralContextBadge} allowFontScaling={false}>
+                    REFERRAL CONSULTATION
+                  </Text>
+                </View>
+                <Text style={styles.referralContextTitle} allowFontScaling={false}>
+                  {(booking as any).referralContext.title}
+                </Text>
+                <Text style={styles.referralContextFrom} allowFontScaling={false}>
+                  Referred by {(booking as any).referralContext.referringExpertName}
+                  {(booking as any).referralContext.referringExpertTitle
+                    ? ` · ${(booking as any).referralContext.referringExpertTitle}`
+                    : ""}
+                </Text>
+
+                {(booking as any).referralContext.healthNote && (
+                  <View style={styles.referralNoteBox}>
+                    <View style={styles.referralNoteHeader}>
+                      <Ionicons name="lock-closed-outline" size={13} color="#559EFD" />
+                      <Text style={styles.referralNoteLabel} allowFontScaling={false}>
+                        Note from {(booking as any).referralContext.referringExpertName}
+                      </Text>
+                    </View>
+                    <Text style={styles.referralNoteBody} allowFontScaling={false}>
+                      {(booking as any).referralContext.healthNote}
+                    </Text>
+                  </View>
+                )}
+              </View>
+
+              <ReferralTimeline
+                referralId={String((booking as any).referralContext.referralId)}
+                onNavigateToBooking={(providerId) =>
+                  router.push({
+                    pathname: "/(tabs)/booking/[id]",
+                    params: {
+                      id: providerId,
+                      referralId: String((booking as any).referralContext.referralId),
+                      startStep: "mode",
+                    },
+                  } as any)
+                }
+              />
+            </View>
+          )}
+
           {/* ── Provider: Create Referral (COMPLETED bookings only) ── */}
           {isProvider && status === "COMPLETED" && (
             <View style={styles.actionBlock}>
@@ -582,5 +634,61 @@ const styles = StyleSheet.create({
   joinEndedText: {
     ...typeScale.bodyMD,
     color: Colors.textDisabled,
+  },
+  referralSection: {
+    paddingHorizontal: spacing.space4,
+    paddingTop: spacing.space3,
+    gap: spacing.space3,
+  },
+  referralContextCard: {
+    backgroundColor: "#011B45",
+    borderRadius: radius.radiusLG,
+    borderWidth: 1,
+    borderColor: "rgba(85, 158, 253, 0.45)",
+    padding: spacing.space4,
+    gap: spacing.space2,
+  },
+  referralContextHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  referralContextBadge: {
+    ...typeScale.overline,
+    color: "#559EFD",
+    fontWeight: "700",
+  },
+  referralContextTitle: {
+    ...typeScale.headingSM,
+    color: "#FFFFFF",
+    fontWeight: "700",
+  },
+  referralContextFrom: {
+    ...typeScale.bodySM,
+    color: "#D1D5DB",
+  },
+  referralNoteBox: {
+    marginTop: spacing.space2,
+    backgroundColor: "#0E2963",
+    borderRadius: radius.radiusMD,
+    borderWidth: 1,
+    borderColor: "rgba(85, 158, 253, 0.35)",
+    padding: spacing.space3,
+    gap: spacing.space1,
+  },
+  referralNoteHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+  },
+  referralNoteLabel: {
+    ...typeScale.labelSM,
+    color: "#559EFD",
+    fontWeight: "700",
+  },
+  referralNoteBody: {
+    ...typeScale.bodySM,
+    color: "#FFFFFF",
+    lineHeight: 20,
   },
 });
