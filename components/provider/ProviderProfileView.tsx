@@ -35,6 +35,8 @@ import { SignatureProviderCard } from "@/components/booking/SignatureProviderCar
 import { ReviewSummary } from "@/components/tier/ReviewSummary";
 import { ReviewCard } from "@/components/tier/ReviewCard";
 import { ConsultationPaymentSheet } from "@/components/ConsultationPaymentSheet";
+import { ContentPaywallSheet } from "@/components/ContentPaywallSheet";
+import { ContentCard } from "@/components/stream/ContentCard";
 import { GuestAuthModal } from "@/components/GuestAuthModal";
 
 type PublicProfileTab = "reviews" | "posts" | "interests" | "followers" | "following";
@@ -117,6 +119,13 @@ export function ProviderProfileView({
     currency: string;
     expertName: string;
     specialization?: string | null;
+  } | null>(null);
+  const [paywallTarget, setPaywallTarget] = useState<{
+    articleId: string;
+    title: string;
+    price: number;
+    currency: string;
+    creatorName?: string;
   } | null>(null);
 
   const isAskEnabled = expertConsultationInfo?.askEnabled !== false;
@@ -266,9 +275,26 @@ export function ProviderProfileView({
       return <ActivityIndicator color={C.actionPrimary} style={{ marginTop: 32 }} />;
     }
 
+    const authorMeta = {
+      id: userId,
+      name: providerDisplayName,
+      username: publicProfile.username,
+      avatar: avatarUri || undefined,
+    };
+
     const combinedPosts = [
-      ...(providerArticles || []).map((a: any) => ({ ...a, postType: "article" })),
-      ...(providerReels || []).map((r: any) => ({ ...r, postType: "reel" })),
+      ...(providerArticles || []).map((a: any) => ({
+        ...a,
+        contentType: "article" as const,
+        authorId: a.authorId ?? userId,
+        author: a.author ?? authorMeta,
+      })),
+      ...(providerReels || []).map((r: any) => ({
+        ...r,
+        contentType: "reel" as const,
+        authorId: r.authorId ?? userId,
+        author: r.author ?? authorMeta,
+      })),
     ].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 
     if (!combinedPosts.length) {
@@ -282,80 +308,49 @@ export function ProviderProfileView({
       );
     }
 
+    const handleGatedArticlePress = (articleId: string) => {
+      const item = combinedPosts.find((p: any) => p._id === articleId);
+      if (!item) return;
+
+      if (currentUser && item.authorId === currentUser._id) {
+        router.push({
+          pathname: "/(tabs)/article-viewer",
+          params: { articleId },
+        } as any);
+        return;
+      }
+
+      setPaywallTarget({
+        articleId,
+        title: item.title ?? "",
+        price: item.priceAmount ?? 0,
+        currency: item.priceToken ?? "USD",
+        creatorName: item.author?.name ?? item.author?.username ?? providerDisplayName,
+      });
+    };
+
     return (
-      <View style={styles.listGap}>
-        {combinedPosts.map((post: any) => {
-          const isReel = post.postType === "reel";
-          return (
-            <TouchableOpacity
-              key={post._id}
-              style={[styles.postCard, { backgroundColor: C.bgSurface, borderColor: C.borderSubtle }]}
-              onPress={() => {
-                if (isReel) {
-                  router.push({ pathname: "/(tabs)/reel-viewer", params: { reelId: post._id } } as any);
-                } else {
-                  router.push({ pathname: "/(tabs)/article-viewer", params: { articleId: post._id } } as any);
-                }
-              }}
-              activeOpacity={0.85}
-            >
-              {post.coverImage || post.thumbnailUrl ? (
-                <Image
-                  source={{ uri: post.coverImage || post.thumbnailUrl }}
-                  style={styles.postThumb}
-                  resizeMode="cover"
-                  accessible={false}
-                />
-              ) : (
-                <View style={[styles.postThumb, styles.postThumbPlaceholder, { backgroundColor: C.bgElevated }]}>
-                  <Ionicons
-                    name={isReel ? "play-circle-outline" : "document-text-outline"}
-                    size={22}
-                    color={C.iconSecondary}
-                  />
-                </View>
-              )}
-              <View style={styles.postInfo}>
-                <View style={styles.postTitleRow}>
-                  <Text style={[styles.postTitle, { color: C.textPrimary }]} numberOfLines={2} allowFontScaling>
-                    {post.title || post.caption || "Untitled"}
-                  </Text>
-                </View>
-                <View style={styles.tagRow}>
-                  <View
-                    style={[
-                      styles.tagChip,
-                      { backgroundColor: isReel ? Colors.palette.primaryCoral + "22" : C.statusInfoBg },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.tagChipText,
-                        { color: isReel ? Colors.palette.primaryCoral : C.statusInfo },
-                      ]}
-                      allowFontScaling={false}
-                    >
-                      {isReel ? "Pulse" : "Article"}
-                    </Text>
-                  </View>
-                  {(post.tags as string[] | undefined)?.slice(0, 2).map((tag: string) => (
-                    <View key={tag} style={[styles.tagChip, { backgroundColor: C.statusInfoBg }]}>
-                      <Text style={[styles.tagChipText, { color: C.statusInfo }]} allowFontScaling={false}>
-                        {tag}
-                      </Text>
-                    </View>
-                  ))}
-                </View>
-                <View style={styles.postMeta}>
-                  <Ionicons name="eye-outline" size={12} color={C.iconDisabled} />
-                  <Text style={[styles.postMetaText, { color: C.textDisabled }]} allowFontScaling={false}>
-                    {post.views ?? 0} views • {timeAgo(post.createdAt || Date.now())}
-                  </Text>
-                </View>
-              </View>
-            </TouchableOpacity>
-          );
-        })}
+      <View style={styles.postsListWrap}>
+        {combinedPosts.map((post: any) => (
+          <ContentCard
+            key={`${post.contentType}-${post._id}`}
+            item={post}
+            currentUserId={currentUser?._id}
+            onArticlePress={(articleId) =>
+              router.push({
+                pathname: "/(tabs)/article-viewer",
+                params: { articleId },
+              } as any)
+            }
+            onPulsePress={(reelId) =>
+              router.push({
+                pathname: "/(tabs)/reel-viewer",
+                params: { reelId },
+              } as any)
+            }
+            onGatedArticlePress={handleGatedArticlePress}
+          />
+        ))}
       </View>
     );
   };
@@ -776,6 +771,28 @@ export function ProviderProfileView({
           }}
         />
       )}
+
+      {/* Inline paywall for gated articles */}
+      <ContentPaywallSheet
+        visible={paywallTarget !== null}
+        contentType="article"
+        contentId={paywallTarget?.articleId ?? ""}
+        price={paywallTarget?.price ?? 0}
+        currency={paywallTarget?.currency ?? "USD"}
+        title={paywallTarget?.title ?? ""}
+        creatorName={paywallTarget?.creatorName}
+        onClose={() => setPaywallTarget(null)}
+        onSuccess={(_paymentId) => {
+          const articleId = paywallTarget?.articleId;
+          setPaywallTarget(null);
+          if (articleId) {
+            router.push({
+              pathname: "/(tabs)/article-viewer",
+              params: { articleId },
+            } as any);
+          }
+        }}
+      />
     </AppBackground>
   );
 }
@@ -852,34 +869,10 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.space4,
   },
   emptyPad: { paddingVertical: spacing.space8 },
-  postCard: {
-    flexDirection: "row",
-    gap: spacing.space3,
-    backgroundColor: Colors.bgSurface,
-    borderRadius: radius.radiusMD,
-    borderWidth: 1,
-    borderColor: Colors.borderSubtle,
-    padding: spacing.space3,
-  },
-  postThumb: { width: 72, height: 72, borderRadius: radius.radiusSM, flexShrink: 0 },
-  postThumbPlaceholder: {
-    backgroundColor: Colors.bgElevated,
+  postsListWrap: {
     alignItems: "center",
-    justifyContent: "center",
+    paddingBottom: spacing.space4,
   },
-  postInfo: { flex: 1, gap: 4 },
-  postTitleRow: { flexDirection: "row", alignItems: "flex-start", gap: spacing.space2 },
-  postTitle: { ...typeScale.headingSM, fontSize: 14, color: Colors.textPrimary, flex: 1 },
-  tagRow: { flexDirection: "row", gap: 6 },
-  tagChip: {
-    backgroundColor: Colors.statusInfoBg,
-    borderRadius: radius.radiusXS,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-  },
-  tagChipText: { fontSize: 10, color: Colors.statusInfo, fontWeight: "600" as const },
-  postMeta: { flexDirection: "row", alignItems: "center", gap: 4 },
-  postMetaText: { ...typeScale.caption, color: Colors.textDisabled },
   interestsWrap: {
     paddingHorizontal: spacing.screenPaddingH,
     paddingVertical: spacing.space4,

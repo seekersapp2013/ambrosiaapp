@@ -31,7 +31,6 @@ import {
   TextInput,
   ActivityIndicator,
   Alert,
-  Share,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
@@ -43,6 +42,8 @@ import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
 import { AppBackground } from "@/components/AppBackground";
 import { TopNav } from "@/components/TopNav";
+import { ContentCard } from "@/components/stream/ContentCard";
+import { ContentPaywallSheet } from "@/components/ContentPaywallSheet";
 import { useColors } from "@/hooks/useColors";
 import { useTabBarHeight } from "@/utils/useDeviceClass";
 import { useNavigationHistory } from "@/context/NavigationHistoryContext";
@@ -116,23 +117,6 @@ const FALLBACK_CIRCLE = {
   postingPermission: "EVERYONE",
 };
 
-// Fallback sample post matching design screenshot
-const FALLBACK_POST = {
-  _id: "sample-post-1",
-  contentType: "article" as const,
-  title: "Lagos Children Welfare Post",
-  contentSnippet:
-    "Lorem Ipsum is simply dummy text of the printing and typesetting industry. Lorem Ipsum has been the industry's standard dummy text ever since 1966, when designers at Letraset and James Mosley, the librarian at St Bride Printing Library in London, took a 1914 Cicero translation and scrambled it to make dummy text for Letraset's Body Type sheets. It has survived not only many decades, but also the leap into electronic typesetting, remaining essentially unchanged. It was popularised thanks to these sheets.",
-  author: {
-    name: "Dr Ngozi Alubari",
-    jobTitle: "Pediatrician",
-  },
-  likesCount: 88,
-  commentsCount: 124,
-  isLiked: false,
-  isFollowing: false,
-};
-
 export default function CircleDetailScreen() {
   const router = useRouter();
   const history = useNavigationHistory();
@@ -146,13 +130,19 @@ export default function CircleDetailScreen() {
   const [activeTab, setActiveTab] = useState<DetailTab>("overview");
   const [searchTerm, setSearchTerm] = useState("");
   const [isJoining, setIsJoining] = useState(false);
-  const [expandedPosts, setExpandedPosts] = useState<Record<string, boolean>>({});
-  const [localLikes, setLocalLikes] = useState<Record<string, { count: number; liked: boolean }>>({});
-  const [localFollows, setLocalFollows] = useState<Record<string, boolean>>({});
+  const [paywallTarget, setPaywallTarget] = useState<{
+    articleId: string;
+    title: string;
+    price: number;
+    currency: string;
+    creatorName?: string;
+  } | null>(null);
 
   // ── Queries & Mutations ───────────────────────────────────────────────────
   // Handle valid Convex ID vs arbitrary sample ID
   const isValidConvexId = circleId && !circleId.startsWith("sample-");
+
+  const currentUser = useQuery(api.users.viewer);
 
   const rawCircle = useQuery(
     api.circles.getCircleById,
@@ -224,17 +214,15 @@ export default function CircleDetailScreen() {
     return [];
   }, [practitionersResult, isValidConvexId, rawCircle]);
 
-  // ── 2. Dynamic Posts (Articles & Pulses for this Circle) ────────────────────
+  // ── 2. Dynamic Posts (Articles & Pulses returned by backend for this Circle) ─
   const postsList = useMemo(() => {
-    if (circlePosts && circlePosts.length > 0) {
-      return circlePosts;
-    }
-    // If testing sample circle or no live posts yet, provide fallback post matching design
-    if (!isValidConvexId || rawCircle === null || (circlePosts && circlePosts.length === 0)) {
-      return [FALLBACK_POST];
-    }
-    return [];
-  }, [circlePosts, isValidConvexId, rawCircle]);
+    if (!circlePosts || circlePosts.length === 0) return [];
+    return circlePosts.map((post: any) => ({
+      ...post,
+      likeCount: post.likeCount ?? post.likesCount,
+      commentCount: post.commentCount ?? post.commentsCount,
+    }));
+  }, [circlePosts]);
 
   // ── Handlers ───────────────────────────────────────────────────────────────
   const handleJoinCircle = async () => {
@@ -289,43 +277,26 @@ export default function CircleDetailScreen() {
     );
   };
 
-  const toggleExpand = (postId: string) => {
-    setExpandedPosts((prev) => ({
-      ...prev,
-      [postId]: !prev[postId],
-    }));
-  };
+  const handleGatedArticlePress = (articleId: string) => {
+    const item = postsList.find((p: any) => p._id === articleId);
+    if (!item) return;
 
-  const handleLikePost = (postId: string, initialCount: number, initialLiked: boolean) => {
-    setLocalLikes((prev) => {
-      const current = prev[postId] ?? { count: initialCount, liked: initialLiked };
-      const nextLiked = !current.liked;
-      const nextCount = nextLiked ? current.count + 1 : Math.max(0, current.count - 1);
-      return {
-        ...prev,
-        [postId]: { count: nextCount, liked: nextLiked },
-      };
-    });
-  };
-
-  const handleFollowAuthor = (authorId: string, initialFollowing: boolean) => {
-    setLocalFollows((prev) => {
-      const current = prev[authorId] !== undefined ? prev[authorId] : initialFollowing;
-      return {
-        ...prev,
-        [authorId]: !current,
-      };
-    });
-  };
-
-  const handleShareCircle = async () => {
-    try {
-      await Share.share({
-        message: `Join ${circle.name} on Ambrosia: Health Ecosystem`,
-      });
-    } catch (e) {
-      // ignore
+    if (currentUser && item.authorId === currentUser._id) {
+      history.push(`/(tabs)/circle-detail?circleId=${circleId}`);
+      router.push({
+        pathname: "/(tabs)/article-viewer",
+        params: { articleId },
+      } as any);
+      return;
     }
+
+    setPaywallTarget({
+      articleId,
+      title: item.title ?? "",
+      price: item.priceAmount ?? 0,
+      currency: item.priceToken ?? "USD",
+      creatorName: item.author?.name ?? item.author?.username,
+    });
   };
 
   const bottomPadding = tabBarHeight + insets.bottom + 20;
@@ -662,142 +633,33 @@ export default function CircleDetailScreen() {
             {/* ══════════════════════════════════════════════════════════════ */}
             {activeTab === "posts" && (
               <View style={styles.postsContainer}>
-                {postsList.length > 0 ? (
-                  postsList.map((post: any) => {
-                    const isExpanded = !!expandedPosts[post._id];
-                    const likeData = localLikes[post._id] ?? {
-                      count: post.likesCount ?? 0,
-                      liked: post.isLiked ?? false,
-                    };
-                    const isAuthorFollowing =
-                      localFollows[post.authorId || ""] !== undefined
-                        ? localFollows[post.authorId || ""]
-                        : post.isFollowing ?? false;
-
-                    return (
-                      <View key={post._id} style={styles.postCard}>
-                        {/* Post Header if author is present */}
-                        {post.author && (
-                          <View style={styles.postAuthorHeader}>
-                            {post.author.avatar ? (
-                              <Image
-                                source={{ uri: post.author.avatar }}
-                                style={styles.postAuthorAvatar}
-                              />
-                            ) : (
-                              <View style={styles.postAuthorAvatarPlaceholder}>
-                                <Ionicons name="person" size={14} color="#FFFFFF" />
-                              </View>
-                            )}
-                            <View style={styles.postAuthorInfo}>
-                              <Text style={styles.postAuthorName}>
-                                {post.author.name || "Circle Contributor"}
-                              </Text>
-                              <Text style={styles.postAuthorSubtitle}>
-                                {post.contentType === "pulse" ? "Pulse" : "Article"}
-                                {post.readTimeMin ? ` · ${post.readTimeMin} min read` : ""}
-                              </Text>
-                            </View>
-                          </View>
-                        )}
-
-                        {/* Post Cover image if available */}
-                        {post.coverImage && (
-                          <Image
-                            source={{ uri: post.coverImage }}
-                            style={styles.postCoverImage}
-                            resizeMode="cover"
-                          />
-                        )}
-
-                        {/* Post Body Text */}
-                        <Text
-                          style={styles.postBodyText}
-                          numberOfLines={isExpanded ? undefined : 8}
-                        >
-                          {post.contentSnippet || post.title}
-                        </Text>
-
-                        {(post.contentSnippet?.length ?? 0) > 180 && (
-                          <TouchableOpacity
-                            onPress={() => toggleExpand(post._id)}
-                            style={styles.readMoreBtn}
-                            activeOpacity={0.7}
-                          >
-                            <Text style={styles.readMoreText}>
-                              {isExpanded ? "Show less" : "Read more"}
-                            </Text>
-                          </TouchableOpacity>
-                        )}
-
-                        {/* Post Engagement Strip */}
-                        <View style={styles.engagementDivider} />
-                        <View style={styles.engagementRow}>
-                          <View style={styles.engagementLeft}>
-                            {/* Thumbs up */}
-                            <TouchableOpacity
-                              style={styles.actionBtn}
-                              onPress={() =>
-                                handleLikePost(post._id, post.likesCount ?? 0, post.isLiked ?? false)
-                              }
-                              activeOpacity={0.7}
-                            >
-                              <Ionicons
-                                name={likeData.liked ? "thumbs-up" : "thumbs-up-outline"}
-                                size={18}
-                                color={likeData.liked ? "#559EFD" : "#FFFFFF"}
-                              />
-                              <Text style={styles.actionCount}>{likeData.count}</Text>
-                            </TouchableOpacity>
-
-                            {/* Comments */}
-                            <TouchableOpacity
-                              style={styles.actionBtn}
-                              onPress={() => {
-                                if (post.contentType === "pulse") {
-                                  router.push({
-                                    pathname: "/(tabs)/pulse",
-                                    params: { reelId: post._id },
-                                  } as any);
-                                } else {
-                                  router.push({
-                                    pathname: "/(tabs)/article-viewer",
-                                    params: { articleId: post._id },
-                                  } as any);
-                                }
-                              }}
-                              activeOpacity={0.7}
-                            >
-                              <Ionicons name="chatbubble-outline" size={18} color="#FFFFFF" />
-                              <Text style={styles.actionCount}>{post.commentsCount ?? 0}</Text>
-                            </TouchableOpacity>
-
-                            {/* Share */}
-                            <TouchableOpacity
-                              style={styles.actionBtn}
-                              onPress={handleShareCircle}
-                              activeOpacity={0.7}
-                            >
-                              <Ionicons name="arrow-redo-outline" size={18} color="#FFFFFF" />
-                            </TouchableOpacity>
-                          </View>
-
-                          {/* Follow button */}
-                          <TouchableOpacity
-                            style={[styles.followBtn, isAuthorFollowing && styles.followingBtn]}
-                            onPress={() =>
-                              handleFollowAuthor(post.authorId || post._id, post.isFollowing ?? false)
-                            }
-                            activeOpacity={0.82}
-                          >
-                            <Text style={styles.followBtnText}>
-                              {isAuthorFollowing ? "following" : "follow"}
-                            </Text>
-                          </TouchableOpacity>
-                        </View>
-                      </View>
-                    );
-                  })
+                {isValidConvexId && circlePosts === undefined ? (
+                  <View style={styles.tabEmptyBlock}>
+                    <ActivityIndicator size="large" color="#559EFD" />
+                  </View>
+                ) : postsList.length > 0 ? (
+                  postsList.map((post: any) => (
+                    <ContentCard
+                      key={`${post.contentType}-${post._id}`}
+                      item={post}
+                      currentUserId={currentUser?._id}
+                      onArticlePress={(articleId) => {
+                        history.push(`/(tabs)/circle-detail?circleId=${circleId}`);
+                        router.push({
+                          pathname: "/(tabs)/article-viewer",
+                          params: { articleId },
+                        } as any);
+                      }}
+                      onPulsePress={(reelId) => {
+                        history.push(`/(tabs)/circle-detail?circleId=${circleId}`);
+                        router.push({
+                          pathname: "/(tabs)/reel-viewer",
+                          params: { reelId },
+                        } as any);
+                      }}
+                      onGatedArticlePress={handleGatedArticlePress}
+                    />
+                  ))
                 ) : (
                   <View style={styles.tabEmptyBlock}>
                     <Ionicons name="newspaper-outline" size={42} color="#6B7280" />
@@ -909,6 +771,29 @@ export default function CircleDetailScreen() {
           </ScrollView>
         </View>
       </ImageBackground>
+
+      {/* ── Inline paywall for gated articles ── */}
+      <ContentPaywallSheet
+        visible={paywallTarget !== null}
+        contentType="article"
+        contentId={paywallTarget?.articleId ?? ""}
+        price={paywallTarget?.price ?? 0}
+        currency={paywallTarget?.currency ?? "USD"}
+        title={paywallTarget?.title ?? ""}
+        creatorName={paywallTarget?.creatorName}
+        onClose={() => setPaywallTarget(null)}
+        onSuccess={(_paymentId) => {
+          const articleId = paywallTarget?.articleId;
+          setPaywallTarget(null);
+          if (articleId) {
+            history.push(`/(tabs)/circle-detail?circleId=${circleId}`);
+            router.push({
+              pathname: "/(tabs)/article-viewer",
+              params: { articleId },
+            } as any);
+          }
+        }}
+      />
     </AppBackground>
   );
 }
@@ -1305,109 +1190,8 @@ const styles = StyleSheet.create({
 
   // ── Posts Content ──────────────────────────────────────────────────────────
   postsContainer: {
-    gap: 16,
-  },
-  postCard: {
-    gap: 10,
-    backgroundColor: "rgba(5, 19, 54, 0.4)",
-    borderRadius: 14,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: "rgba(85, 158, 253, 0.25)",
-  },
-  postAuthorHeader: {
-    flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    marginBottom: 4,
-  },
-  postAuthorAvatar: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-  },
-  postAuthorAvatarPlaceholder: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: "#0E2963",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  postAuthorInfo: {
-    flex: 1,
-    gap: 2,
-  },
-  postAuthorName: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: "#FFFFFF",
-  },
-  postAuthorSubtitle: {
-    fontSize: 10.5,
-    color: "#559EFD",
-  },
-  postCoverImage: {
-    width: "100%",
-    height: 150,
-    borderRadius: 10,
-    marginBottom: 4,
-  },
-  postBodyText: {
-    fontSize: 12.5,
-    color: "#FFFFFF",
-    lineHeight: 18.5,
-  },
-  readMoreBtn: {
-    alignSelf: "flex-start",
-  },
-  readMoreText: {
-    fontSize: 12.5,
-    color: "#559EFD",
-    fontWeight: "600",
-  },
-  engagementDivider: {
-    height: 1,
-    backgroundColor: "rgba(255, 255, 255, 0.2)",
-    marginTop: 8,
-  },
-  engagementRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
     paddingTop: 4,
-  },
-  engagementLeft: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 16,
-  },
-  actionBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  actionCount: {
-    fontSize: 13,
-    color: "#FFFFFF",
-    fontWeight: "600",
-  },
-  followBtn: {
-    backgroundColor: "#D60A1D",
-    paddingHorizontal: 20,
-    paddingVertical: 6,
-    borderRadius: 16,
-  },
-  followingBtn: {
-    backgroundColor: "#0E2963",
-    borderWidth: 1,
-    borderColor: "#559EFD",
-  },
-  followBtnText: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: "#FFFFFF",
-    textTransform: "lowercase",
   },
 
   // ── Events Content ─────────────────────────────────────────────────────────
