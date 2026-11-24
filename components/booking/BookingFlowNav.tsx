@@ -9,7 +9,7 @@ import {
 import { useRouter } from "expo-router";
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
-import { Palette } from "@/tokens/colors";
+import { Colors } from "@/tokens/colors";
 import { fontFamily } from "@/tokens/typography";
 import { spacing } from "@/tokens/spacing";
 import { radius } from "@/tokens/radius";
@@ -206,10 +206,10 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   badgeAlert: {
-    backgroundColor: Palette.gradientPrimary[0],
+    backgroundColor: Colors.gradientPrimary[0],
   },
   badgeLive: {
-    backgroundColor: Palette.navyBase,
+    backgroundColor: Colors.navyBase,
   },
   badgeText: {
     fontFamily: fontFamily.bold,
@@ -220,6 +220,6 @@ const styles = StyleSheet.create({
     color: "#FFFFFF",
   },
   badgeTextLive: {
-    color: Palette.electricGreen,
+    color: Colors.electricGreen,
   },
 });

@@ -13,7 +13,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { useQuery, useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
-import { Palette, Colors } from "@/tokens/colors";
+import { Colors } from "@/tokens/colors";
 import { fontFamily, typeScale } from "@/tokens/typography";
 import { spacing } from "@/tokens/spacing";
 import { radius } from "@/tokens/radius";
@@ -68,7 +68,7 @@ function formatMoney(amount: number, currency?: string): string {
 function statusColors(status: string): { text: string; bg: string } {
   switch (status) {
     case "CONFIRMED":
-      return { text: Palette.electricGreen, bg: "rgba(0, 230, 0, 0.14)" };
+      return { text: Colors.electricGreen, bg: "rgba(0, 230, 0, 0.14)" };
     case "PENDING":
       return { text: Colors.statusWarning, bg: "rgba(245, 158, 11, 0.16)" };
     case "COMPLETED":
@@ -227,7 +227,7 @@ export function ProviderDashboardContent() {
             </View>
             <View style={styles.kpiCard}>
               <Text
-                style={[styles.kpiValue, { color: Palette.electricGreen }]}
+                style={[styles.kpiValue, { color: Colors.electricGreen }]}
                 allowFontScaling={false}
               >
                 {stats.confirmed}
@@ -273,7 +273,7 @@ export function ProviderDashboardContent() {
               accessibilityLabel="Create a new event"
             >
               <LinearGradient
-                colors={[Palette.gradientPrimary[0], Palette.gradientPrimary[1]]}
+                colors={[Colors.gradientPrimary[0], Colors.gradientPrimary[1]]}
                 start={{ x: 0.5, y: 0 }}
                 end={{ x: 0.5, y: 1 }}
                 style={styles.quickPrimaryGrad}
@@ -426,7 +426,7 @@ export function ProviderDashboardContent() {
 
           {isLoading ? (
             <View style={styles.loadingWrap}>
-              <ActivityIndicator size="large" color={Palette.electricGreen} />
+              <ActivityIndicator size="large" color={Colors.electricGreen} />
             </View>
           ) : filteredBookings.length === 0 ? (
             <View style={styles.emptyCard}>
@@ -538,7 +538,7 @@ export function ProviderDashboardContent() {
                         <Ionicons
                           name="wallet-outline"
                           size={13}
-                          color={Palette.electricGreen}
+                          color={Colors.electricGreen}
                         />
                         <Text
                           style={[
@@ -586,7 +586,7 @@ export function ProviderDashboardContent() {
                           <Ionicons
                             name="checkmark-circle-outline"
                             size={15}
-                            color={Palette.navyBase}
+                            color={Colors.navyBase}
                           />
                           <Text
                             style={styles.confirmBtnText}
@@ -646,7 +646,7 @@ export function ProviderDashboardContent() {
                 <Ionicons
                   name="radio-outline"
                   size={20}
-                  color={Palette.electricGreen}
+                  color={Colors.electricGreen}
                 />
               </View>
               <View style={{ flex: 1 }}>
@@ -678,7 +678,7 @@ export function ProviderDashboardContent() {
                     color={
                       ev.eventType === "AUDIO_ONLY"
                         ? "#559EFD"
-                        : Palette.electricGreen
+                        : Colors.electricGreen
                     }
                   />
                 </View>
@@ -740,7 +740,7 @@ export function ProviderDashboardContent() {
                   disabled={processing}
                 >
                   {processing ? (
-                    <ActivityIndicator size="small" color={Palette.navyBase} />
+                    <ActivityIndicator size="small" color={Colors.navyBase} />
                   ) : (
                     <Text
                       style={styles.dialogConfirmText}
@@ -769,7 +769,7 @@ export function ProviderDashboardContent() {
                 <Ionicons
                   name="wallet-outline"
                   size={16}
-                  color={Palette.electricGreen}
+                  color={Colors.electricGreen}
                 />
                 <Text style={styles.refundCalloutText} allowFontScaling={false}>
                   {formatMoney(
@@ -841,7 +841,7 @@ export default function ProviderDashboardScreen() {
       <AppBackground>
         <TopNav variant="feed" feedLabel="BOOKING" />
         <View style={styles.loadingWrap}>
-          <ActivityIndicator size="large" color={Palette.electricGreen} />
+          <ActivityIndicator size="large" color={Colors.electricGreen} />
         </View>
       </AppBackground>
     );
@@ -1078,7 +1078,7 @@ const styles = StyleSheet.create({
   },
   filterChipActive: {
     backgroundColor: "rgba(214, 10, 29, 0.24)",
-    borderColor: Palette.gradientPrimary[0],
+    borderColor: Colors.gradientPrimary[0],
   },
   filterChipText: {
     fontFamily: fontFamily.medium,
@@ -1195,7 +1195,7 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 44,
     borderRadius: radius.radiusMD,
-    backgroundColor: Palette.electricGreen,
+    backgroundColor: Colors.electricGreen,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
@@ -1206,7 +1206,7 @@ const styles = StyleSheet.create({
     fontFamily: fontFamily.bold,
     fontSize: 13,
     fontWeight: "700",
-    color: Palette.navyBase,
+    color: Colors.navyBase,
   },
   confirmedFooter: {
     flexDirection: "row",
@@ -1348,7 +1348,7 @@ const styles = StyleSheet.create({
     flex: 1,
     fontFamily: fontFamily.medium,
     fontSize: 12.5,
-    color: Palette.electricGreen,
+    color: Colors.electricGreen,
     lineHeight: 18,
   },
   dialogBtnRow: {
@@ -1375,7 +1375,7 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 46,
     borderRadius: radius.radiusMD,
-    backgroundColor: Palette.electricGreen,
+    backgroundColor: Colors.electricGreen,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -1383,7 +1383,7 @@ const styles = StyleSheet.create({
     fontFamily: fontFamily.bold,
     fontSize: 14,
     fontWeight: "700",
-    color: Palette.navyBase,
+    color: Colors.navyBase,
   },
   dialogDestructiveBtn: {
     flex: 1,

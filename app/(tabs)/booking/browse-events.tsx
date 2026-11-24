@@ -15,7 +15,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { useQuery, useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
-import { Palette, Colors } from "@/tokens/colors";
+import { Colors } from "@/tokens/colors";
 import { fontFamily, typeScale } from "@/tokens/typography";
 import { spacing } from "@/tokens/spacing";
 import { radius } from "@/tokens/radius";
@@ -265,7 +265,7 @@ export default function BrowseEventsScreen() {
 
               {isLoading && (
                 <View style={styles.loadingWrap}>
-                  <ActivityIndicator size="large" color={Palette.electricGreen} />
+                  <ActivityIndicator size="large" color={Colors.electricGreen} />
                 </View>
               )}
             </View>
@@ -326,8 +326,8 @@ export default function BrowseEventsScreen() {
                 <LinearGradient
                   colors={
                     isAudio
-                      ? [Palette.navyElevated, Palette.royalBlue]
-                      : [Palette.deepRed, Palette.royalBlue]
+                      ? [Colors.navyElevated, Colors.royalBlue]
+                      : [Colors.deepRed, Colors.royalBlue]
                   }
                   start={{ x: 0, y: 0.5 }}
                   end={{ x: 1, y: 0.5 }}
@@ -344,12 +344,12 @@ export default function BrowseEventsScreen() {
                         <Ionicons
                           name={isAudio ? "mic" : "videocam"}
                           size={11}
-                          color={isAudio ? "#0B2253" : Palette.navyBase}
+                          color={isAudio ? "#0B2253" : Colors.navyBase}
                         />
                         <Text
                           style={[
                             styles.typeBadgeText,
-                            { color: isAudio ? "#0B2253" : Palette.navyBase },
+                            { color: isAudio ? "#0B2253" : Colors.navyBase },
                           ]}
                           allowFontScaling={false}
                         >
@@ -428,7 +428,7 @@ export default function BrowseEventsScreen() {
                               ? Colors.statusDanger
                               : pct >= 75
                               ? Colors.statusWarning
-                              : Palette.electricGreen,
+                              : Colors.electricGreen,
                           },
                         ]}
                         allowFontScaling={false}
@@ -446,7 +446,7 @@ export default function BrowseEventsScreen() {
                               ? Colors.statusDanger
                               : pct >= 75
                               ? Colors.statusWarning
-                              : Palette.electricGreen,
+                              : Colors.electricGreen,
                           },
                         ]}
                       />
@@ -482,7 +482,7 @@ export default function BrowseEventsScreen() {
                         <Ionicons
                           name="checkmark-circle"
                           size={16}
-                          color={Palette.navyBase}
+                          color={Colors.navyBase}
                         />
                         <Text style={styles.bookedBtnText} allowFontScaling={false}>
                           REGISTERED
@@ -504,8 +504,8 @@ export default function BrowseEventsScreen() {
                       >
                         <LinearGradient
                           colors={[
-                            Palette.gradientPrimary[0],
-                            Palette.gradientPrimary[1],
+                            Colors.gradientPrimary[0],
+                            Colors.gradientPrimary[1],
                           ]}
                           start={{ x: 0.5, y: 0 }}
                           end={{ x: 0.5, y: 1 }}
@@ -575,7 +575,7 @@ const styles = StyleSheet.create({
     width: 26,
     height: 26,
     borderRadius: 13,
-    backgroundColor: Palette.royalBlue,
+    backgroundColor: Colors.royalBlue,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -583,7 +583,7 @@ const styles = StyleSheet.create({
     flex: 1,
     fontFamily: fontFamily.regular,
     fontSize: 14,
-    color: Palette.navyBase,
+    color: Colors.navyBase,
     paddingVertical: 0,
   },
   filterRow: {
@@ -603,7 +603,7 @@ const styles = StyleSheet.create({
   },
   filterChipActive: {
     backgroundColor: "rgba(214,10,29,0.24)",
-    borderColor: Palette.gradientPrimary[0],
+    borderColor: Colors.gradientPrimary[0],
   },
   filterChipText: {
     fontFamily: fontFamily.medium,
@@ -652,7 +652,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.radiusXS,
   },
   typeBadgeLive: {
-    backgroundColor: Palette.electricGreen,
+    backgroundColor: Colors.electricGreen,
   },
   typeBadgeAudio: {
     backgroundColor: "#559EFD",
@@ -680,7 +680,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.radiusXS,
   },
   priceBadgeFree: {
-    backgroundColor: Palette.forestGreen,
+    backgroundColor: Colors.forestGreen,
   },
   priceBadgePaid: {
     backgroundColor: "rgba(0, 18, 51, 0.78)",
@@ -801,7 +801,7 @@ const styles = StyleSheet.create({
     flex: 1.4,
     minHeight: 44,
     borderRadius: radius.radiusMD,
-    backgroundColor: Palette.electricGreen,
+    backgroundColor: Colors.electricGreen,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
@@ -811,7 +811,7 @@ const styles = StyleSheet.create({
     fontFamily: fontFamily.bold,
     fontSize: 13,
     fontWeight: "700",
-    color: Palette.navyBase,
+    color: Colors.navyBase,
     letterSpacing: 0.3,
   },
   btnDisabled: {
