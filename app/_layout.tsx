@@ -125,6 +125,7 @@ export default function RootLayout() {
                   <Stack.Screen name="pulse-viewer" options={{ headerShown: false }} />
                   <Stack.Screen name="reel-viewer" options={{ headerShown: false }} />
                   <Stack.Screen name="auth" options={{ headerShown: false }} />
+                  <Stack.Screen name="[username]" options={{ headerShown: false }} />
                 </Stack>
               </NavigationHistoryProvider>
             </ConvexAuthProvider>

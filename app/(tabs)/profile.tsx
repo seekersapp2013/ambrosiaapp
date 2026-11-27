@@ -399,6 +399,31 @@ export default function ProfileScreen() {
     }
   }, [params.view]);
 
+  // Canonicalize legacy /profile?userId=... links to clean /<username> URLs
+  useEffect(() => {
+    if (isOwnProfile || !paramUserId || !publicProfileRaw?.username) return;
+    const cleanUsername = String(publicProfileRaw.username).trim().replace(/^@/, "");
+    const reserved = new Set([
+      "index",
+      "onboarding",
+      "auth",
+      "profile",
+      "for-you",
+      "learn",
+      "circle",
+      "circle-detail",
+      "wallet",
+      "booking",
+      "article-viewer",
+      "pulse-viewer",
+      "reel-viewer",
+      "notification",
+    ]);
+    if (cleanUsername && !reserved.has(cleanUsername.toLowerCase())) {
+      router.replace(`/${cleanUsername}` as any);
+    }
+  }, [isOwnProfile, paramUserId, publicProfileRaw?.username, router]);
+
   const showBanner = (type: "success" | "error", text: string) => {
     setFeedback({ type, text });
   };
@@ -647,10 +672,16 @@ export default function ProfileScreen() {
 
   const handleShareProfile = async () => {
     const name = activeProfile?.name || "Ambrosia Member";
-    const username = activeProfile?.username ? `@${activeProfile.username}` : "";
+    const cleanUsername = activeProfile?.username
+      ? String(activeProfile.username).replace(/^@/, "")
+      : "";
+    const shareUrl = cleanUsername
+      ? `https://app.ambrosia.africa/${cleanUsername}`
+      : "https://app.ambrosia.africa";
     try {
       await Share.share({
-        message: `Check out ${name}${username ? ` (${username})` : ""} on Ambrosia!`,
+        message: `Check out ${name}${cleanUsername ? ` (@${cleanUsername})` : ""} on Ambrosia:\n${shareUrl}`,
+        url: shareUrl,
       });
     } catch {
       showBanner("error", "Could not share profile link.");
@@ -2740,10 +2771,13 @@ export default function ProfileScreen() {
                     <TouchableOpacity
                       key={item._id || item.userId}
                       style={styles.subCardItem}
-                      onPress={() =>
-                        item.userId &&
-                        router.push(`/(tabs)/profile?userId=${item.userId}` as any)
-                      }
+                      onPress={() => {
+                        if (item.username) {
+                          router.push(`/${String(item.username).replace(/^@/, "")}` as any);
+                        } else if (item.userId) {
+                          router.push(`/(tabs)/profile?userId=${item.userId}` as any);
+                        }
+                      }}
                     >
                       <Text style={styles.subCardTitle}>
                         {item.name || item.username || "Member"}
@@ -2766,10 +2800,13 @@ export default function ProfileScreen() {
                     <TouchableOpacity
                       key={item._id || item.userId}
                       style={styles.subCardItem}
-                      onPress={() =>
-                        item.userId &&
-                        router.push(`/(tabs)/profile?userId=${item.userId}` as any)
-                      }
+                      onPress={() => {
+                        if (item.username) {
+                          router.push(`/${String(item.username).replace(/^@/, "")}` as any);
+                        } else if (item.userId) {
+                          router.push(`/(tabs)/profile?userId=${item.userId}` as any);
+                        }
+                      }}
                     >
                       <Text style={styles.subCardTitle}>
                         {item.name || item.username || "Member"}

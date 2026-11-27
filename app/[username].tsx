@@ -8,10 +8,14 @@ import { AppBackground } from "@/components/AppBackground";
 import { AppLoader } from "@/components/AppLoader";
 import { TopNav } from "@/components/TopNav";
 import { ProviderProfileView } from "@/components/provider/ProviderProfileView";
+import { useNavigationHistory } from "@/context/NavigationHistoryContext";
 
 export default function ProviderProfileByUsernameScreen() {
   const router = useRouter();
+  const history = useNavigationHistory();
   const { username } = useLocalSearchParams<{ username: string }>();
+
+  const handleBack = () => history.goBack(router, "/(tabs)/for-you");
 
   const profile = useQuery(api.profiles.getProfileByUsername, {
     username: username || "",
@@ -24,7 +28,7 @@ export default function ProviderProfileByUsernameScreen() {
   if (!profile) {
     return (
       <AppBackground style={styles.container}>
-        <TopNav showBackButton onBack={() => router.back()} feedLabel="PROVIDER" />
+        <TopNav showBackButton onBack={handleBack} feedLabel="PROVIDER" />
         <View style={styles.emptyWrap}>
           <Ionicons name="person-remove-outline" size={48} color="#F59E0B" />
           <Text style={styles.errorTitle} allowFontScaling={false}>
@@ -35,7 +39,7 @@ export default function ProviderProfileByUsernameScreen() {
           </Text>
           <TouchableOpacity
             style={styles.backBtn}
-            onPress={() => router.back()}
+            onPress={handleBack}
             activeOpacity={0.85}
           >
             <Text style={styles.backBtnText} allowFontScaling={false}>
@@ -51,7 +55,7 @@ export default function ProviderProfileByUsernameScreen() {
     <ProviderProfileView
       userId={profile.userId}
       feedLabel="PROVIDER"
-      onBack={() => router.back()}
+      onBack={handleBack}
     />
   );
 }

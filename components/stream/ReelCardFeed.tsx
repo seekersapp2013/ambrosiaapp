@@ -181,6 +181,11 @@ export function ReelCardFeed({
   };
 
   const handleAuthorPress = () => {
+    const username = reel.author?.username?.replace(/^@/, "").trim();
+    if (username) {
+      router.push(`/${username}` as any);
+      return;
+    }
     if (!reel.authorId) return;
     router.push({
       pathname: "/(tabs)/profile",

@@ -443,7 +443,9 @@ export function ProviderProfileView({
               key={targetUserId || f._id || String(index)}
               style={styles.followCard}
               onPress={() => {
-                if (targetUserId) {
+                if (username) {
+                  router.push(`/${String(username).replace(/^@/, "")}` as any);
+                } else if (targetUserId) {
                   router.push({ pathname: "/(tabs)/profile", params: { userId: targetUserId } } as any);
                 }
               }}

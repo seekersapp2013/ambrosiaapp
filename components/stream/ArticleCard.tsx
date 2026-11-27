@@ -184,6 +184,11 @@ export function ArticleCard({
   };
 
   const handleAuthorPress = () => {
+    const username = article.author?.username?.replace(/^@/, "").trim();
+    if (username) {
+      router.push(`/${username}` as any);
+      return;
+    }
     if (!article.authorId) return;
     router.push({
       pathname: "/(tabs)/profile",
