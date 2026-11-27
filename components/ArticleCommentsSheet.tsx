@@ -1,24 +1,19 @@
 /**
  * ArticleCommentsSheet
- * Slide-up bottom sheet with comment list + input for articles.
+ * Slide-up bottom sheet with threaded comment list + reply input for articles.
  * Structurally identical to ReelCommentsSheet — only the Convex
  * query/mutation targets differ (engagement.getArticleComments /
  * engagement.commentArticle).
  */
 
-import React, { useState, useRef, useCallback, useEffect } from "react";
+import React, { useRef, useCallback, useEffect } from "react";
 import {
   View,
   Text,
-  TextInput,
   TouchableOpacity,
-  FlatList,
   StyleSheet,
   KeyboardAvoidingView,
   Platform,
-  ActivityIndicator,
-  Image,
-  Alert,
   Modal,
   Animated,
   Pressable,
@@ -27,60 +22,10 @@ import { useQuery, useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
 import { Ionicons } from "@expo/vector-icons";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useColors } from "@/hooks/useColors";
 import { typeScale } from "@/tokens/typography";
 import { spacing } from "@/tokens/spacing";
 import { MobileCard, useCardInsets } from "@/components/MobileCard";
-
-// ─── Comment item ─────────────────────────────────────────────────────────────
-function CommentItem({ comment }: { comment: any }) {
-  const C = useColors();
-  const avatarUrl = useQuery(
-    api.files.getFileUrl,
-    comment.author?.avatar ? { storageId: comment.author.avatar } : "skip"
-  );
-
-  const timeAgo = (ts: number) => {
-    const diff = Date.now() - ts;
-    const m = Math.floor(diff / 60000);
-    const h = Math.floor(diff / 3600000);
-    const d = Math.floor(diff / 86400000);
-    if (d > 0) return `${d}d ago`;
-    if (h > 0) return `${h}h ago`;
-    if (m > 0) return `${m}m ago`;
-    return "just now";
-  };
-
-  return (
-    <View style={styles.commentRow}>
-      <View style={[styles.commentAvatar, { backgroundColor: C.bgElevated, borderColor: C.borderSubtle }]}>
-        {avatarUrl ? (
-          <Image
-            source={{ uri: avatarUrl }}
-            style={styles.commentAvatarImg}
-            accessible={false}
-          />
-        ) : (
-          <Ionicons name="person" size={18} color={C.iconSecondary} />
-        )}
-      </View>
-      <View style={styles.commentBody}>
-        <View style={styles.commentMeta}>
-          <Text style={[styles.commentAuthor, { color: C.textPrimary }]} allowFontScaling={false}>
-            {comment.author?.username ?? comment.author?.name ?? "Unknown"}
-          </Text>
-          <Text style={[styles.commentTime, { color: C.textDisabled }]} allowFontScaling={false}>
-            {timeAgo(comment.createdAt)}
-          </Text>
-        </View>
-        <Text style={[styles.commentText, { color: C.textSecondary }]}>
-          {comment.content}
-        </Text>
-      </View>
-    </View>
-  );
-}
+import { ThreadedComments, type CommentRecord } from "@/components/comments/ThreadedComments";
 
 // ─── Props ────────────────────────────────────────────────────────────────────
 interface ArticleCommentsSheetProps {
@@ -95,25 +40,16 @@ export function ArticleCommentsSheet({
   visible,
   onClose,
 }: ArticleCommentsSheetProps) {
-  const insets    = useSafeAreaInsets();
   const cardInsets = useCardInsets();
-  const inputRef  = useRef<TextInput>(null);
-  const [text, setText]           = useState("");
-  const [submitting, setSubmitting] = useState(false);
   const slideAnim = useRef(new Animated.Value(0)).current;
-  const C = useColors();
 
-  // Header and input bar always use dark-mode appearance for contrast
-  const headerBg = '#0F0F1E';
-  const headerText = '#FFFFFF';
-  const headerIcon = '#D1D5DB';
-  const headerBorder = 'rgba(255,255,255,0.08)';
-  const inputBarBg = '#0F0F1E';
-  const inputBg = '#08080F';
-  const inputBorder = 'rgba(255,255,255,0.12)';
-  const inputText = '#FFFFFF';
+  // Header always uses dark-mode appearance for contrast
+  const headerBg = "#0F0F1E";
+  const headerText = "#FFFFFF";
+  const headerIcon = "#D1D5DB";
+  const headerBorder = "rgba(255,255,255,0.08)";
 
-  const comments      = useQuery(
+  const comments = useQuery(
     api.engagement.getArticleComments,
     articleId ? { articleId } : "skip"
   );
@@ -129,18 +65,13 @@ export function ArticleCommentsSheet({
     }).start();
   }, [visible, slideAnim]);
 
-  const handleSubmit = useCallback(async () => {
-    if (!text.trim() || !articleId || submitting) return;
-    setSubmitting(true);
-    try {
-      await commentArticle({ articleId, content: text.trim() });
-      setText("");
-    } catch (e: any) {
-      Alert.alert("Error", e.message ?? "Failed to post comment");
-    } finally {
-      setSubmitting(false);
-    }
-  }, [text, articleId, submitting, commentArticle]);
+  const handleSubmitComment = useCallback(
+    async (content: string, parentId?: Id<"comments">) => {
+      if (!articleId) return;
+      await commentArticle({ articleId, content, parentId });
+    },
+    [articleId, commentArticle]
+  );
 
   const translateY = slideAnim.interpolate({
     inputRange: [0, 1],
@@ -162,11 +93,19 @@ export function ArticleCommentsSheet({
 
       {/* Sheet */}
       <Animated.View
-        style={[styles.sheetOuter, { left: cardInsets.left, right: cardInsets.right, transform: [{ translateY }] }]}
+        style={[
+          styles.sheetOuter,
+          { left: cardInsets.left, right: cardInsets.right, transform: [{ translateY }] },
+        ]}
       >
         <MobileCard style={styles.card} containerStyle={styles.cardContainer}>
           {/* Handle bar — inside the dark header */}
-          <View style={[styles.sheetHeader, { backgroundColor: headerBg, borderBottomColor: headerBorder }]}>
+          <View
+            style={[
+              styles.sheetHeader,
+              { backgroundColor: headerBg, borderBottomColor: headerBorder },
+            ]}
+          >
             <View style={styles.handleWrap}>
               <View style={styles.handle} />
             </View>
@@ -174,7 +113,7 @@ export function ArticleCommentsSheet({
               <Text style={[styles.sheetTitle, { color: headerText }]} allowFontScaling={false}>
                 Comments
                 {comments !== undefined && (
-                  <Text style={{ color: '#9CA3AF' }}> ({comments.length})</Text>
+                  <Text style={{ color: "#9CA3AF" }}> ({comments.length})</Text>
                 )}
               </Text>
               <TouchableOpacity
@@ -194,74 +133,10 @@ export function ArticleCommentsSheet({
             behavior={Platform.OS === "ios" ? "padding" : "height"}
             keyboardVerticalOffset={0}
           >
-            {/* Comment list */}
-            {comments === undefined ? (
-              <View style={styles.centered}>
-                <ActivityIndicator color={C.actionPrimary} />
-              </View>
-            ) : comments.length === 0 ? (
-              <View style={styles.centered}>
-                <Ionicons
-                  name="chatbubble-outline"
-                  size={40}
-                  color={C.textDisabled}
-                />
-                <Text style={[styles.emptyText, { color: C.textMuted }]} allowFontScaling={false}>
-                  No comments yet
-                </Text>
-                <Text style={[styles.emptySubtext, { color: C.textDisabled }]} allowFontScaling={false}>
-                  Be the first to comment
-                </Text>
-              </View>
-            ) : (
-              <FlatList
-                data={comments as any[]}
-                keyExtractor={(item) => item._id}
-                renderItem={({ item }) => <CommentItem comment={item} />}
-                contentContainerStyle={styles.listContent}
-                showsVerticalScrollIndicator={false}
-                ItemSeparatorComponent={() => <View style={[styles.separator, { backgroundColor: C.borderSubtle }]} />}
-                style={styles.list}
-                keyboardShouldPersistTaps="handled"
-              />
-            )}
-
-            {/* Input bar */}
-            <View style={[styles.inputBar, { paddingBottom: insets.bottom + 8, backgroundColor: inputBarBg, borderTopColor: headerBorder }]}>
-              <TextInput
-                ref={inputRef}
-                style={[styles.input, { backgroundColor: inputBg, borderColor: inputBorder, color: inputText }]}
-                placeholder="Add a comment…"
-                placeholderTextColor="#6B7280"
-                value={text}
-                onChangeText={setText}
-                maxLength={500}
-                multiline={false}
-                returnKeyType="send"
-                onSubmitEditing={handleSubmit}
-                editable={!submitting}
-                accessibilityLabel="Comment input"
-                autoFocus={false}
-              />
-              <TouchableOpacity
-                style={[
-                  styles.sendBtn,
-                  { backgroundColor: C.actionPrimary },
-                  (!text.trim() || submitting) && { backgroundColor: C.actionPrimaryDisabled },
-                ]}
-                onPress={handleSubmit}
-                disabled={!text.trim() || submitting}
-                activeOpacity={0.8}
-                accessibilityRole="button"
-                accessibilityLabel="Post comment"
-              >
-                {submitting ? (
-                  <ActivityIndicator size="small" color="#fff" />
-                ) : (
-                  <Ionicons name="send" size={18} color="#fff" />
-                )}
-              </TouchableOpacity>
-            </View>
+            <ThreadedComments
+              comments={comments as CommentRecord[] | undefined}
+              onSubmitComment={handleSubmitComment}
+            />
           </KeyboardAvoidingView>
         </MobileCard>
       </Animated.View>
@@ -313,7 +188,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 4,
     borderRadius: 2,
-    backgroundColor: 'rgba(255,255,255,0.20)',
+    backgroundColor: "rgba(255,255,255,0.20)",
   },
   headerRow: {
     flexDirection: "row",
@@ -324,9 +199,6 @@ const styles = StyleSheet.create({
     ...typeScale.headingMD,
     textAlign: "center",
   },
-  sheetCount: {
-    ...typeScale.bodyMD,
-  },
   closeBtn: {
     width: 32,
     height: 32,
@@ -334,81 +206,5 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
 
-  sheetBody: { flex: 1, backgroundColor: 'transparent' },
-
-  list: { flex: 1 },
-  listContent: {
-    padding: spacing.space4,
-    paddingBottom: spacing.space6,
-  },
-  separator: {
-    height: 1,
-    marginVertical: spacing.space3,
-  },
-
-  commentRow: {
-    flexDirection: "row",
-    gap: spacing.space3,
-  },
-  commentAvatar: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    overflow: "hidden",
-    flexShrink: 0,
-  },
-  commentAvatarImg: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-  },
-  commentBody: { flex: 1 },
-  commentMeta: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.space2,
-    marginBottom: 3,
-  },
-  commentAuthor: { ...typeScale.labelSM },
-  commentTime:   { ...typeScale.caption },
-  commentText: {
-    ...typeScale.bodyMD,
-    lineHeight: 20,
-  },
-
-  centered: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: spacing.space3,
-  },
-  emptyText:    { ...typeScale.headingSM },
-  emptySubtext: { ...typeScale.bodyMD },
-
-  inputBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.space3,
-    paddingHorizontal: spacing.space4,
-    paddingTop: spacing.space3,
-    borderTopWidth: 1,
-  },
-  input: {
-    flex: 1,
-    height: 44,
-    borderWidth: 1,
-    borderRadius: 22,
-    paddingHorizontal: spacing.space4,
-    ...typeScale.bodyMD,
-  },
-  sendBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: "center",
-    justifyContent: "center",
-  },
+  sheetBody: { flex: 1, backgroundColor: "transparent" },
 });

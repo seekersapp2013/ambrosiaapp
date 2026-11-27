@@ -213,6 +213,31 @@ export const bookmarkReel = mutation({
   },
 });
 
+// Helper to attach author metadata to comments
+async function attachAuthorsToComments(ctx: any, comments: any[]) {
+  return Promise.all(
+    comments.map(async (comment) => {
+      const [author, profile] = await Promise.all([
+        ctx.db.get(comment.authorId),
+        ctx.db
+          .query("profiles")
+          .withIndex("by_userId", (q: any) => q.eq("userId", comment.authorId))
+          .first(),
+      ]);
+
+      return {
+        ...comment,
+        author: {
+          id: author?._id,
+          name: author?.name || profile?.name,
+          username: profile?.username,
+          avatar: profile?.avatar,
+        },
+      };
+    })
+  );
+}
+
 // Comment on Article
 export const commentArticle = mutation({
   args: {
@@ -225,11 +250,27 @@ export const commentArticle = mutation({
     if (!userId) throw new Error("Not authenticated");
     await ensureNotBanned(ctx, userId);
 
+    const trimmedContent = args.content.trim();
+    if (!trimmedContent) {
+      throw new Error("Comment cannot be empty");
+    }
+
+    let parentComment = null;
+    if (args.parentId) {
+      parentComment = await ctx.db.get(args.parentId);
+      if (!parentComment) {
+        throw new Error("Parent comment not found");
+      }
+      if (parentComment.articleId !== args.articleId) {
+        throw new Error("Parent comment does not belong to this article");
+      }
+    }
+
     const commentId = await ctx.db.insert("comments", {
       articleId: args.articleId,
       authorId: userId,
       parentId: args.parentId,
-      content: args.content,
+      content: trimmedContent,
       createdAt: Date.now(),
     });
 
@@ -244,10 +285,9 @@ export const commentArticle = mutation({
     // Trigger notifications
     const article = await ctx.db.get(args.articleId);
 
-    if (args.parentId) {
+    if (parentComment) {
       // Reply to comment - notify the parent comment author
-      const parentComment = await ctx.db.get(args.parentId);
-      if (parentComment && parentComment.authorId !== userId) {
+      if (parentComment.authorId !== userId) {
         await ctx.runMutation(internal.notifications.createNotificationEvent, {
           type: 'COMMENT_REPLY',
           recipientUserId: parentComment.authorId,
@@ -270,7 +310,7 @@ export const commentArticle = mutation({
     }
 
     // Check for user mentions in the comment
-    const mentionedUsers = await extractMentions(ctx, args.content);
+    const mentionedUsers = await extractMentions(ctx, trimmedContent);
     for (const mentionedUserId of mentionedUsers) {
       if (mentionedUserId !== userId) { // Don't notify self
         await ctx.runMutation(internal.notifications.createNotificationEvent, {
@@ -300,11 +340,27 @@ export const commentReel = mutation({
     if (!userId) throw new Error("Not authenticated");
     await ensureNotBanned(ctx, userId);
 
+    const trimmedContent = args.content.trim();
+    if (!trimmedContent) {
+      throw new Error("Comment cannot be empty");
+    }
+
+    let parentComment = null;
+    if (args.parentId) {
+      parentComment = await ctx.db.get(args.parentId);
+      if (!parentComment) {
+        throw new Error("Parent comment not found");
+      }
+      if (parentComment.reelId !== args.reelId) {
+        throw new Error("Parent comment does not belong to this reel");
+      }
+    }
+
     const commentId = await ctx.db.insert("comments", {
       reelId: args.reelId,
       authorId: userId,
       parentId: args.parentId,
-      content: args.content,
+      content: trimmedContent,
       createdAt: Date.now(),
     });
 
@@ -319,10 +375,9 @@ export const commentReel = mutation({
     // Trigger notifications
     const reel = await ctx.db.get(args.reelId);
 
-    if (args.parentId) {
+    if (parentComment) {
       // Reply to comment - notify the parent comment author
-      const parentComment = await ctx.db.get(args.parentId);
-      if (parentComment && parentComment.authorId !== userId) {
+      if (parentComment.authorId !== userId) {
         await ctx.runMutation(internal.notifications.createNotificationEvent, {
           type: 'COMMENT_REPLY',
           recipientUserId: parentComment.authorId,
@@ -345,7 +400,7 @@ export const commentReel = mutation({
     }
 
     // Check for user mentions in the comment
-    const mentionedUsers = await extractMentions(ctx, args.content);
+    const mentionedUsers = await extractMentions(ctx, trimmedContent);
     for (const mentionedUserId of mentionedUsers) {
       if (mentionedUserId !== userId) { // Don't notify self
         await ctx.runMutation(internal.notifications.createNotificationEvent, {
@@ -373,28 +428,7 @@ export const getArticleComments = query({
       .order("desc")
       .collect();
 
-    // Get author info for each comment
-    const commentsWithAuthors = await Promise.all(
-      comments.map(async (comment) => {
-        const author = await ctx.db.get(comment.authorId);
-        const profile = await ctx.db
-          .query("profiles")
-          .filter((q) => q.eq(q.field("userId"), comment.authorId))
-          .first();
-
-        return {
-          ...comment,
-          author: {
-            id: author?._id,
-            name: author?.name || profile?.name,
-            username: profile?.username,
-            avatar: profile?.avatar,
-          },
-        };
-      })
-    );
-
-    return commentsWithAuthors;
+    return attachAuthorsToComments(ctx, comments);
   },
 });
 
@@ -408,28 +442,7 @@ export const getReelComments = query({
       .order("desc")
       .collect();
 
-    // Get author info for each comment
-    const commentsWithAuthors = await Promise.all(
-      comments.map(async (comment) => {
-        const author = await ctx.db.get(comment.authorId);
-        const profile = await ctx.db
-          .query("profiles")
-          .filter((q) => q.eq(q.field("userId"), comment.authorId))
-          .first();
-
-        return {
-          ...comment,
-          author: {
-            id: author?._id,
-            name: author?.name || profile?.name,
-            username: profile?.username,
-            avatar: profile?.avatar,
-          },
-        };
-      })
-    );
-
-    return commentsWithAuthors;
+    return attachAuthorsToComments(ctx, comments);
   },
 });
 
