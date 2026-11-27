@@ -73,6 +73,7 @@ export default function ForYouScreen() {
 
   // ── Data ──────────────────────────────────────────────────────────────────
   const aiFeedResult = useQuery(api.feedAI.listUnifiedFeedAI, { limit: 20, useAI: true });
+  const followingReposts = useQuery(api.reposts.getFollowingRepostsFeed, { limit: 20 });
   const recentUnread = useQuery(api.notifications.getRecentUnreadNotifications, { limit: 5 });
   const markAsRead = useMutation(api.notifications.markAsRead);
   const currentUser = useQuery(api.users.viewer);
@@ -86,6 +87,45 @@ export default function ForYouScreen() {
       ? aiFeedRaw
       : aiFeedRaw?.items ?? [];
   const aiIsPersonalised = !Array.isArray(aiFeedRaw) && aiFeedRaw?.useAI === true;
+
+  // Merge reposts from followed providers into the feed without duplicating content
+  const mergedFeed = React.useMemo(() => {
+    if (aiFeed === undefined) return undefined;
+    const baseItems = aiFeed.filter((item: any) => item.contentType !== "event");
+    if (!followingReposts || followingReposts.length === 0) return baseItems;
+
+    const repostByKey = new Map<string, any>();
+    for (const r of followingReposts) {
+      const key = `${r.contentType}-${r._id}`;
+      if (!repostByKey.has(key)) {
+        repostByKey.set(key, r);
+      }
+    }
+
+    const seenKeys = new Set<string>();
+    const combined: any[] = [];
+
+    // Prepend reposted items not already in the top feed, or annotate existing ones
+    for (const item of baseItems) {
+      const key = `${item.contentType}-${item._id}`;
+      seenKeys.add(key);
+      const repostMatch = repostByKey.get(key);
+      combined.push(
+        repostMatch
+          ? { ...item, repostedBy: repostMatch.repostedBy, repostedAt: repostMatch.repostedAt }
+          : item
+      );
+    }
+
+    const extraReposts: any[] = [];
+    for (const [key, r] of repostByKey.entries()) {
+      if (!seenKeys.has(key)) {
+        extraReposts.push(r);
+      }
+    }
+
+    return [...extraReposts, ...combined];
+  }, [aiFeed, followingReposts]);
 
   // ── Local state ───────────────────────────────────────────────────────────
   const [dismissedNotifications, setDismissedNotifications] = useState<Set<string>>(new Set());
@@ -514,10 +554,10 @@ export default function ForYouScreen() {
             </TouchableOpacity>
           </RNView>
         ) : (
-          /* ── AI-ranked feed ────────────────────────────────────────── */
+          /* ── AI-ranked feed + followed provider reposts ────────────── */
           <FlatList
-            data={(aiFeed ?? []).filter((item: any) => item.contentType !== "event")}
-            keyExtractor={(item) => item._id}
+            data={mergedFeed ?? []}
+            keyExtractor={(item) => `${item.contentType}-${item._id}`}
             renderItem={({ item, index }) => (
               <>
                 <ContentCard

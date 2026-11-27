@@ -6,7 +6,8 @@
  */
 
 import React, { useState } from "react";
-import { View, StyleSheet } from "react-native";
+import { View, Text, StyleSheet } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import { ArticleCard, ArticleCardItem } from "./ArticleCard";
 import { ReelCardFeed, ReelCardItem } from "./ReelCardFeed";
 import { CircleCard } from "./CircleCard";
@@ -210,12 +211,25 @@ export function ContentCard({
   // margin, so they don't need the extra inset the search-result cards use.
   const isSignatureCard = item.contentType === "article" || item.contentType === "reel";
 
+  const repostBanner = item.repostedBy ? (
+    <View style={repostStyles.banner}>
+      <Ionicons name="repeat" size={14} color="#00E600" />
+      <Text style={repostStyles.bannerText} numberOfLines={1}>
+        Reposted by @{item.repostedBy.username ?? item.repostedBy.name ?? "Provider"}
+      </Text>
+    </View>
+  ) : null;
+
   return (
     <>
       {isRawCard ? (
-        <View style={isSignatureCard ? signatureCardStyle : rawCardStyle}>{inner}</View>
+        <View style={isSignatureCard ? signatureCardStyle : rawCardStyle}>
+          {repostBanner}
+          {inner}
+        </View>
       ) : (
         <MobileCard containerStyle={cardContainerStyle} style={cardStyle}>
+          {repostBanner}
           {inner}
         </MobileCard>
       )}
@@ -278,5 +292,21 @@ const dialogStyles = StyleSheet.create({
   },
   btnHalf: {
     flex: 1,
+  },
+});
+
+const repostStyles = StyleSheet.create({
+  banner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingTop: 4,
+    paddingBottom: 6,
+  },
+  bannerText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#9CA3AF",
   },
 });

@@ -302,6 +302,20 @@ export default defineSchema({
     createdAt: v.number()
   }).index("by_follower", ["followerId"]).index("by_following", ["followingId"]),
 
+  // ✅ Reposts table (providers promoting another provider's content to their followers)
+  reposts: defineTable({
+    reposterId: v.id("users"),
+    contentType: v.union(v.literal("article"), v.literal("reel")),
+    articleId: v.optional(v.id("articles")),
+    reelId: v.optional(v.id("reels")),
+    createdAt: v.number(),
+  })
+    .index("by_reposter", ["reposterId"])
+    .index("by_article", ["articleId"])
+    .index("by_reel", ["reelId"])
+    .index("by_reposter_article", ["reposterId", "articleId"])
+    .index("by_reposter_reel", ["reposterId", "reelId"]),
+
   // ✅ Payments audit trail (updated for internal transactions)
   payments: defineTable({
     payerId: v.id("users"),

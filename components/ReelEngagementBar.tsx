@@ -30,6 +30,7 @@ import { typeScale } from "@/tokens/typography";
 import { ReelCommentsSheet } from "@/components/ReelCommentsSheet";
 import { ConsultationPaymentSheet } from "@/components/ConsultationPaymentSheet";
 import { GuestAuthModal } from "@/components/GuestAuthModal";
+import { useIsApprovedProvider } from "@/hooks/useIsApprovedProvider";
 
 interface ReelAuthor {
   id?: Id<"users">;
@@ -61,6 +62,7 @@ export function ReelEngagementBar({
   const { isAuthenticated } = useConvexAuth();
   const router = useRouter();
   const [shareLoading, setShareLoading] = useState(false);
+  const [repostLoading, setRepostLoading] = useState(false);
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [askLoading, setAskLoading] = useState(false);
   const [showPayment, setShowPayment] = useState(false);
@@ -104,10 +106,23 @@ export function ReelEngagementBar({
     reel.author.id ? { expertId: reel.author.id } : "skip"
   );
   const isAskEnabled = expertConsultationInfo?.askEnabled !== false;
+  const { isApprovedProvider } = useIsApprovedProvider();
+  const currentUser = useQuery(api.users.viewer);
+  const canRepost =
+    isAuthenticated &&
+    isApprovedProvider &&
+    !!reel.author.id &&
+    !!currentUser?._id &&
+    reel.author.id !== currentUser._id;
+  const repostStatus = useQuery(
+    api.reposts.getRepostStatus,
+    canRepost ? { contentType: "reel", contentId: reel._id } : "skip"
+  );
 
   // ── Mutations ─────────────────────────────────────────────────────────────
   const likeReel     = useMutation(api.engagement.likeReel);
   const bookmarkReel = useMutation(api.engagement.bookmarkReel);
+  const toggleRepost = useMutation(api.reposts.toggleRepost);
   const followUser   = useMutation(api.follows.followUser);
   const startChat    = useMutation(api.chat.startChatWithAuthor);
   const startConsultation = useMutation(api.consultations.startConsultation);
@@ -199,6 +214,22 @@ export function ReelEngagementBar({
     } catch { /* user cancelled */ }
     finally { setShareLoading(false); }
   }, [shareLoading, reel]);
+
+  const handleRepost = useCallback(async () => {
+    if (!isAuthenticated) {
+      promptGuestAuth("repost content");
+      return;
+    }
+    if (repostLoading) return;
+    setRepostLoading(true);
+    try {
+      await toggleRepost({ contentType: "reel", contentId: reel._id });
+    } catch (e: any) {
+      Alert.alert("Repost", e?.message ?? "Could not repost this pulse.");
+    } finally {
+      setRepostLoading(false);
+    }
+  }, [isAuthenticated, repostLoading, toggleRepost, reel._id]);
 
   // ── Btn helper ────────────────────────────────────────────────────────────
   // When locked: plain View (no tap surface). When unlocked: TouchableOpacity.
@@ -293,6 +324,33 @@ export function ReelEngagementBar({
           />
           <Text style={styles.btnLabel} allowFontScaling={false}>Save</Text>
         </Btn>
+
+        {/* Repost — visible to other approved providers */}
+        {canRepost && (
+          <Btn
+            onPress={handleRepost}
+            label={repostStatus?.reposted ? "Undo repost" : "Repost to followers"}
+          >
+            {repostLoading ? (
+              <ActivityIndicator size="small" color="#00E600" />
+            ) : (
+              <Ionicons
+                name="repeat"
+                size={26}
+                color={repostStatus?.reposted ? "#00E600" : "#fff"}
+              />
+            )}
+            <Text
+              style={[
+                styles.btnLabel,
+                repostStatus?.reposted && { color: "#00E600" },
+              ]}
+              allowFontScaling={false}
+            >
+              {repostStatus?.reposted ? "Reposted" : "Repost"}
+            </Text>
+          </Btn>
+        )}
 
         {/* Share — always available */}
         <TouchableOpacity

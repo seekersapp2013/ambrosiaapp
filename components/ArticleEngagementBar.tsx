@@ -32,6 +32,7 @@ import { spacing } from "@/tokens/spacing";
 import { ArticleCommentsSheet } from "@/components/ArticleCommentsSheet";
 import { ConsultationPaymentSheet } from "@/components/ConsultationPaymentSheet";
 import { GuestAuthModal } from "@/components/GuestAuthModal";
+import { useIsApprovedProvider } from "@/hooks/useIsApprovedProvider";
 
 interface ArticleEngagementBarProps {
   articleId: Id<"articles">;
@@ -55,6 +56,7 @@ export function ArticleEngagementBar({
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [clapLoading, setClapLoading]   = useState(false);
   const [shareLoading, setShareLoading] = useState(false);
+  const [repostLoading, setRepostLoading] = useState(false);
   const [askLoading, setAskLoading]     = useState(false);
   const [showPayment, setShowPayment]   = useState(false);
   const [guestModalOpen, setGuestModalOpen] = useState(false);
@@ -90,11 +92,24 @@ export function ArticleEngagementBar({
     authorId ? { expertId: authorId } : "skip"
   );
   const isAskEnabled = expertConsultationInfo?.askEnabled !== false;
+  const { isApprovedProvider } = useIsApprovedProvider();
+  const currentUser = useQuery(api.users.viewer);
+  const canRepost =
+    isAuthenticated &&
+    isApprovedProvider &&
+    !!authorId &&
+    !!currentUser?._id &&
+    authorId !== currentUser._id;
+  const repostStatus = useQuery(
+    api.reposts.getRepostStatus,
+    canRepost ? { contentType: "article", contentId: articleId } : "skip"
+  );
 
   // ── Mutations ─────────────────────────────────────────────────────────────
   const clapArticle     = useMutation(api.engagement.clapArticle);
   const likeArticle     = useMutation(api.engagement.likeArticle);
   const bookmarkArticle = useMutation(api.engagement.bookmarkArticle);
+  const toggleRepost    = useMutation(api.reposts.toggleRepost);
   const startConsultation = useMutation(api.consultations.startConsultation);
 
   // ── Handlers (only reachable when unlocked) ───────────────────────────────
@@ -126,6 +141,22 @@ export function ArticleEngagementBar({
     }
     try { await bookmarkArticle({ articleId }); } catch { /* silent */ }
   }, [isAuthenticated, articleId, bookmarkArticle]);
+
+  const handleRepost = useCallback(async () => {
+    if (!isAuthenticated) {
+      promptGuestAuth("repost content");
+      return;
+    }
+    if (repostLoading) return;
+    setRepostLoading(true);
+    try {
+      await toggleRepost({ contentType: "article", contentId: articleId });
+    } catch (e: any) {
+      Alert.alert("Repost", e?.message ?? "Could not repost this article.");
+    } finally {
+      setRepostLoading(false);
+    }
+  }, [isAuthenticated, repostLoading, toggleRepost, articleId]);
 
   const handleCommentOpen = useCallback(() => {
     if (!isAuthenticated) {
@@ -287,6 +318,34 @@ export function ArticleEngagementBar({
             Save
           </Text>
         </Btn>
+
+        {/* Repost — visible to other approved providers */}
+        {canRepost && (
+          <Btn
+            onPress={handleRepost}
+            label={repostStatus?.reposted ? "Undo repost" : "Repost to followers"}
+          >
+            {repostLoading ? (
+              <ActivityIndicator size="small" color="#00E600" />
+            ) : (
+              <Ionicons
+                name="repeat"
+                size={22}
+                color={repostStatus?.reposted ? "#00E600" : engIcon}
+              />
+            )}
+            <Text
+              style={[
+                styles.btnLabel,
+                { color: engText },
+                repostStatus?.reposted && { color: "#00E600" },
+              ]}
+              allowFontScaling={false}
+            >
+              {repostStatus?.reposted ? "Reposted" : "Repost"}
+            </Text>
+          </Btn>
+        )}
 
         {/* Share — always available */}
         <TouchableOpacity
