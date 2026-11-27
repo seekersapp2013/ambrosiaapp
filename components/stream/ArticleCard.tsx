@@ -227,6 +227,7 @@ export function ArticleCard({
       placeholderIcon="newspaper-outline"
       isGated={article.isGated}
       isOwnContent={isOwnContent}
+      isReposted={Boolean((article as any).repostedBy)}
       engagement={{
         liked: isLiked,
         bookmarked: isBookmarked,

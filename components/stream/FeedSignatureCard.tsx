@@ -69,6 +69,7 @@ interface FeedSignatureCardProps {
   placeholderIcon?: keyof typeof Ionicons.glyphMap;
   isGated?: boolean;
   isOwnContent?: boolean;
+  isReposted?: boolean;
   engagement?: FeedEngagementState;
   /** When undefined — follow pill is hidden entirely.
    *  When false    — show FOLLOW pill.
@@ -114,6 +115,7 @@ export function FeedSignatureCard({
   placeholderIcon = "image-outline",
   isGated = false,
   isOwnContent = false,
+  isReposted = false,
   engagement = {},
   isFollowing,
   followPending = false,
@@ -438,6 +440,20 @@ export function FeedSignatureCard({
                     {formatEngagementCount(engagement.shareCount)}
                   </Text>
                 </View>
+
+                {/* 5. Repost indicator (shown in green when reposted) */}
+                {isReposted && (
+                  <View
+                    style={styles.engagementBtn}
+                    accessibilityLabel="Reposted"
+                  >
+                    <Ionicons
+                      name="repeat"
+                      size={Math.round(17 * scale)}
+                      color="#00E600"
+                    />
+                  </View>
+                )}
               </View>
 
               {/* Circle Join pill or Creator Follow pill */}

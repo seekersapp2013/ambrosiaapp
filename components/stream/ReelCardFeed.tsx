@@ -220,6 +220,7 @@ export function ReelCardFeed({
       placeholderIcon="videocam-outline"
       isGated={reel.isGated}
       isOwnContent={isOwnContent}
+      isReposted={Boolean((reel as any).repostedBy)}
       engagement={{
         liked: isLiked,
         bookmarked: isBookmarked,
