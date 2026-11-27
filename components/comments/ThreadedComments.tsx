@@ -134,6 +134,15 @@ interface CommentItemProps {
   replyingToId?: string;
 }
 
+const SHEET_BG = "#0B2253";
+const SHEET_ELEVATED = "#10357E";
+const SHEET_INPUT_BAR = "#001233";
+const SHEET_TEXT_PRIMARY = "#FFFFFF";
+const SHEET_TEXT_SECONDARY = "#E0E6ED";
+const SHEET_TEXT_MUTED = "#9CA3AF";
+const SHEET_BORDER = "rgba(255, 255, 255, 0.10)";
+const SHEET_ACCENT = "#559EFD";
+
 function CommentItem({
   node,
   depth,
@@ -142,7 +151,6 @@ function CommentItem({
   onReply,
   replyingToId,
 }: CommentItemProps) {
-  const C = useColors();
   const { comment, parentAuthorLabel, replies, totalDescendants } = node;
   const isReply = depth > 0;
   const isCollapsed = Boolean(collapsedIds[comment._id]);
@@ -161,7 +169,7 @@ function CommentItem({
         style={[
           styles.commentRow,
           isReplyTarget && {
-            backgroundColor: "rgba(85, 158, 253, 0.12)",
+            backgroundColor: "rgba(85, 158, 253, 0.16)",
             borderRadius: 10,
             padding: spacing.space2,
             marginHorizontal: -spacing.space2,
@@ -175,8 +183,8 @@ function CommentItem({
               width: avatarSize,
               height: avatarSize,
               borderRadius: avatarSize / 2,
-              backgroundColor: C.bgElevated,
-              borderColor: C.borderSubtle,
+              backgroundColor: SHEET_ELEVATED,
+              borderColor: SHEET_BORDER,
             },
           ]}
         >
@@ -194,7 +202,7 @@ function CommentItem({
             <Ionicons
               name="person"
               size={isReply ? 14 : 18}
-              color={C.iconSecondary}
+              color={SHEET_TEXT_MUTED}
             />
           )}
         </View>
@@ -202,14 +210,14 @@ function CommentItem({
         <View style={styles.commentBody}>
           <View style={styles.commentMeta}>
             <Text
-              style={[styles.commentAuthor, { color: C.textPrimary }]}
+              style={[styles.commentAuthor, { color: SHEET_TEXT_PRIMARY }]}
               allowFontScaling={false}
             >
               {getAuthorDisplayName(comment.author)}
             </Text>
             {parentAuthorLabel && (
               <Text
-                style={[styles.replyingToTag, { color: "#559EFD" }]}
+                style={[styles.replyingToTag, { color: SHEET_ACCENT }]}
                 allowFontScaling={false}
                 numberOfLines={1}
               >
@@ -217,14 +225,14 @@ function CommentItem({
               </Text>
             )}
             <Text
-              style={[styles.commentTime, { color: C.textDisabled }]}
+              style={[styles.commentTime, { color: SHEET_TEXT_MUTED }]}
               allowFontScaling={false}
             >
               {formatTimeAgo(comment.createdAt)}
             </Text>
           </View>
 
-          <Text style={[styles.commentText, { color: C.textSecondary }]}>
+          <Text style={[styles.commentText, { color: SHEET_TEXT_SECONDARY }]}>
             {comment.content}
           </Text>
 
@@ -240,12 +248,12 @@ function CommentItem({
               <Ionicons
                 name="return-down-back-outline"
                 size={14}
-                color={isReplyTarget ? "#559EFD" : C.textMuted}
+                color={isReplyTarget ? SHEET_ACCENT : SHEET_TEXT_MUTED}
               />
               <Text
                 style={[
                   styles.actionText,
-                  { color: isReplyTarget ? "#559EFD" : C.textMuted },
+                  { color: isReplyTarget ? SHEET_ACCENT : SHEET_TEXT_MUTED },
                 ]}
                 allowFontScaling={false}
               >
@@ -267,7 +275,7 @@ function CommentItem({
                 }
               >
                 <Text
-                  style={[styles.toggleRepliesText, { color: "#559EFD" }]}
+                  style={[styles.toggleRepliesText, { color: SHEET_ACCENT }]}
                   allowFontScaling={false}
                 >
                   {isCollapsed
@@ -285,7 +293,7 @@ function CommentItem({
           style={[
             styles.repliesContainer,
             depth < MAX_VISUAL_DEPTH && styles.repliesIndented,
-            { borderLeftColor: "rgba(85, 158, 253, 0.28)" },
+            { borderLeftColor: "rgba(85, 158, 253, 0.35)" },
           ]}
         >
           {replies.map((replyNode) => (
@@ -326,12 +334,12 @@ export function ThreadedComments({
   const [replyingTo, setReplyingTo] = useState<CommentRecord | null>(null);
   const [collapsedIds, setCollapsedIds] = useState<Record<string, boolean>>({});
 
-  // Input bar always uses dark-mode appearance for high contrast
-  const headerBorder = "rgba(255,255,255,0.08)";
-  const inputBarBg = "#0F0F1E";
-  const inputBg = "#08080F";
-  const inputBorder = "rgba(255,255,255,0.12)";
-  const inputTextColor = "#FFFFFF";
+  // Input bar always uses solid navy-blue appearance for high contrast
+  const headerBorder = SHEET_BORDER;
+  const inputBarBg = SHEET_INPUT_BAR;
+  const inputBg = SHEET_BG;
+  const inputBorder = "rgba(85, 158, 253, 0.35)";
+  const inputTextColor = SHEET_TEXT_PRIMARY;
 
   const threadTree = useMemo(
     () => (comments ? buildCommentTree(comments) : []),
@@ -395,16 +403,16 @@ export function ThreadedComments({
           <Ionicons
             name="chatbubble-outline"
             size={40}
-            color={C.textDisabled}
+            color={SHEET_TEXT_MUTED}
           />
           <Text
-            style={[styles.emptyText, { color: C.textMuted }]}
+            style={[styles.emptyText, { color: SHEET_TEXT_SECONDARY }]}
             allowFontScaling={false}
           >
             No comments yet
           </Text>
           <Text
-            style={[styles.emptySubtext, { color: C.textDisabled }]}
+            style={[styles.emptySubtext, { color: SHEET_TEXT_MUTED }]}
             allowFontScaling={false}
           >
             Be the first to comment
@@ -427,7 +435,7 @@ export function ThreadedComments({
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
           ItemSeparatorComponent={() => (
-            <View style={[styles.separator, { backgroundColor: C.borderSubtle }]} />
+            <View style={[styles.separator, { backgroundColor: SHEET_BORDER }]} />
           )}
           style={styles.list}
           keyboardShouldPersistTaps="handled"
@@ -439,7 +447,7 @@ export function ThreadedComments({
         <View
           style={[
             styles.replyBanner,
-            { backgroundColor: "#14182E", borderTopColor: headerBorder },
+            { backgroundColor: SHEET_ELEVATED, borderTopColor: headerBorder },
           ]}
         >
           <View style={styles.replyBannerTextWrap}>
@@ -528,6 +536,7 @@ export function ThreadedComments({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    backgroundColor: SHEET_BG,
   },
   list: {
     flex: 1,
