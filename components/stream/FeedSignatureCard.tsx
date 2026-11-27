@@ -452,6 +452,21 @@ export function FeedSignatureCard({
                       size={Math.round(17 * scale)}
                       color="#00E600"
                     />
+                    <Text
+                      style={[
+                        styles.engagementCountText,
+                        {
+                          fontSize: Math.max(7.5, Math.round(8.5 * scale * 10) / 10),
+                          marginTop: Math.round(1 * scale),
+                          color: "#00E600",
+                          fontWeight: "700",
+                        },
+                      ]}
+                      numberOfLines={1}
+                      allowFontScaling={false}
+                    >
+                      Reposted
+                    </Text>
                   </View>
                 )}
               </View>
