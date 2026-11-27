@@ -55,6 +55,24 @@ const ALL_PUBLIC_TABS: {
   { key: "following", icon: "person-add-outline", activeIcon: "person-add", label: "Following" },
 ];
 
+// Pastel palette for Health Topics chips (matches DynamicKYCForm / signup8 design)
+const TOPIC_PALETTES = [
+  { bg: "#FFFFFF", text: "#001233" },
+  { bg: "#88E7D5", text: "#001233" },
+  { bg: "#00E5A3", text: "#001233" },
+  { bg: "#FFFFFF", text: "#001233" },
+  { bg: "#FDB5B5", text: "#001233" },
+  { bg: "#FFFFFF", text: "#001233" },
+  { bg: "#FFBDBD", text: "#001233" },
+  { bg: "#FFFFFF", text: "#001233" },
+  { bg: "#FCE38A", text: "#001233" },
+  { bg: "#8AD7E8", text: "#001233" },
+  { bg: "#FFFFFF", text: "#001233" },
+  { bg: "#FFFFFF", text: "#001233" },
+  { bg: "#FDB5B5", text: "#001233" },
+  { bg: "#89C2F8", text: "#001233" },
+];
+
 function timeAgo(ts: number): string {
   const diff = Date.now() - ts;
   const days = Math.floor(diff / 86400000);
@@ -374,16 +392,19 @@ export function ProviderProfileView({
           Health Topics & Specialties
         </Text>
         <View style={styles.chipsRow}>
-          {topics.map((interest: string) => (
-            <View
-              key={interest}
-              style={[styles.chip, { backgroundColor: C.bgPrimarySubtle, borderColor: C.borderFilled }]}
-            >
-              <Text style={[styles.chipText, { color: C.actionPrimary }]} allowFontScaling={false}>
-                {interest}
-              </Text>
-            </View>
-          ))}
+          {topics.map((interest: string, idx: number) => {
+            const palette = TOPIC_PALETTES[idx % TOPIC_PALETTES.length];
+            return (
+              <View
+                key={interest}
+                style={[styles.chip, { backgroundColor: palette.bg }]}
+              >
+                <Text style={[styles.chipText, { color: palette.text }]} allowFontScaling={false}>
+                  {interest}
+                </Text>
+              </View>
+            );
+          })}
         </View>
       </View>
     );
@@ -941,16 +962,18 @@ const styles = StyleSheet.create({
     marginBottom: spacing.space3,
     letterSpacing: 1,
   },
-  chipsRow: { flexDirection: "row", flexWrap: "wrap", gap: spacing.space2, alignItems: "center" },
+  chipsRow: { flexDirection: "row", flexWrap: "wrap", gap: 10, alignItems: "center" },
   chip: {
-    backgroundColor: Colors.bgPrimarySubtle,
-    borderWidth: 1,
-    borderColor: Colors.borderFilled,
-    borderRadius: radius.radiusFull,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
   },
-  chipText: { ...typeScale.caption, fontWeight: "600" as const, color: Colors.actionPrimary },
+  chipText: {
+    fontFamily: "Roboto_500Medium",
+    fontSize: 13,
+    fontWeight: "500" as const,
+    color: "#001233",
+  },
   followCard: {
     flexDirection: "row",
     alignItems: "center",
