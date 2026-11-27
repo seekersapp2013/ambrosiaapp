@@ -177,19 +177,20 @@ export const getFollowingRepostsFeed = query({
 
     const limit = args.limit ?? 20;
 
-    // 1. Find everyone the current user follows
+    // 1. Find everyone the current user follows, plus the user themselves
+    // so providers can immediately see and verify their own reposts in their feed.
     const follows = await ctx.db
       .query("follows")
       .withIndex("by_follower", (q) => q.eq("followerId", userId))
       .collect();
 
-    if (follows.length === 0) return [];
+    const reposterIds = [
+      ...new Set([userId, ...follows.map((f) => f.followingId)]),
+    ];
 
-    const followedIds = follows.map((f) => f.followingId);
-
-    // 2. Fetch reposts by those followed users
+    // 2. Fetch reposts by the user and those followed providers
     const repostArrays = await Promise.all(
-      followedIds.map((reposterId) =>
+      reposterIds.map((reposterId) =>
         ctx.db
           .query("reposts")
           .withIndex("by_reposter", (q) => q.eq("reposterId", reposterId))

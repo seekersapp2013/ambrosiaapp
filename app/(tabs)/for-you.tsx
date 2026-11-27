@@ -88,7 +88,7 @@ export default function ForYouScreen() {
       : aiFeedRaw?.items ?? [];
   const aiIsPersonalised = !Array.isArray(aiFeedRaw) && aiFeedRaw?.useAI === true;
 
-  // Merge reposts from followed providers into the feed without duplicating content
+  // Merge reposts (from followed providers + self) to the top of the feed without duplicating content
   const mergedFeed = React.useMemo(() => {
     if (aiFeed === undefined) return undefined;
     const baseItems = aiFeed.filter((item: any) => item.contentType !== "event");
@@ -102,29 +102,15 @@ export default function ForYouScreen() {
       }
     }
 
-    const seenKeys = new Set<string>();
-    const combined: any[] = [];
+    // Place reposted items at the top (most recently reposted first)
+    const repostedItems = Array.from(repostByKey.values()).sort(
+      (a, b) => (b.repostedAt ?? 0) - (a.repostedAt ?? 0)
+    );
+    const remainingItems = baseItems.filter(
+      (item: any) => !repostByKey.has(`${item.contentType}-${item._id}`)
+    );
 
-    // Prepend reposted items not already in the top feed, or annotate existing ones
-    for (const item of baseItems) {
-      const key = `${item.contentType}-${item._id}`;
-      seenKeys.add(key);
-      const repostMatch = repostByKey.get(key);
-      combined.push(
-        repostMatch
-          ? { ...item, repostedBy: repostMatch.repostedBy, repostedAt: repostMatch.repostedAt }
-          : item
-      );
-    }
-
-    const extraReposts: any[] = [];
-    for (const [key, r] of repostByKey.entries()) {
-      if (!seenKeys.has(key)) {
-        extraReposts.push(r);
-      }
-    }
-
-    return [...extraReposts, ...combined];
+    return [...repostedItems, ...remainingItems];
   }, [aiFeed, followingReposts]);
 
   // ── Local state ───────────────────────────────────────────────────────────
