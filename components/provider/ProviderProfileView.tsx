@@ -536,13 +536,13 @@ export function ProviderProfileView({
 
   return (
     <AppBackground style={styles.root}>
+      <TopNav feedLabel={feedLabel} showBackButton onBack={handleBack} />
+
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={[styles.scrollContent, { paddingBottom: 100 + insets.bottom }]}
         showsVerticalScrollIndicator={false}
       >
-        <TopNav feedLabel={feedLabel} showBackButton onBack={handleBack} />
-
         {/* HERO — Signature Provider / Profile Card */}
         <View style={{ paddingHorizontal: 18, paddingTop: 12, paddingBottom: 14 }}>
           {activeSubscription?.specialization ? (
@@ -756,11 +756,11 @@ export function ProviderProfileView({
         </View>
 
         {/* TABS */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={[styles.tabBar, { borderTopColor: C.borderSubtle, borderBottomColor: C.borderSubtle }]}
-          contentContainerStyle={styles.tabBarContent}
+        <View
+          style={[
+            styles.tabBar,
+            { borderTopColor: C.borderSubtle, borderBottomColor: C.borderSubtle },
+          ]}
         >
           {visibleTabs.map((tab) => {
             const active = activeTab === tab.key;
@@ -784,6 +784,7 @@ export function ProviderProfileView({
                     { color: C.iconDisabled },
                     active && [styles.tabLabelActive, { color: C.iconAccent }],
                   ]}
+                  numberOfLines={1}
                   allowFontScaling={false}
                 >
                   {tab.label}
@@ -791,7 +792,7 @@ export function ProviderProfileView({
               </Pressable>
             );
           })}
-        </ScrollView>
+        </View>
 
         <View style={styles.tabContent}>{renderTabContent()}</View>
       </ScrollView>
@@ -896,15 +897,20 @@ const styles = StyleSheet.create({
     color: "#FFFFFF",
   },
   tabBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    width: "100%",
+    paddingHorizontal: spacing.space2,
     borderTopWidth: 1,
     borderTopColor: Colors.borderSubtle,
     borderBottomWidth: 1,
     borderBottomColor: Colors.borderSubtle,
   },
-  tabBarContent: { paddingHorizontal: spacing.space2 },
   tabItem: {
+    flex: 1,
     alignItems: "center",
-    paddingHorizontal: spacing.space4,
+    justifyContent: "center",
+    paddingHorizontal: 4,
     paddingVertical: spacing.space3,
     borderBottomWidth: 2,
     borderBottomColor: "transparent",
@@ -947,37 +953,39 @@ const styles = StyleSheet.create({
   chipText: { ...typeScale.caption, fontWeight: "600" as const, color: Colors.actionPrimary },
   followCard: {
     flexDirection: "row",
-    alignItems: "stretch",
+    alignItems: "center",
     backgroundColor: "#031240",
     borderRadius: 16,
     borderWidth: 1,
     borderColor: "rgba(85, 158, 253, 0.55)",
     overflow: "hidden",
-    minHeight: 112,
+    minHeight: 124,
+    width: "100%",
   },
   followPhotoPane: {
     width: 124,
-    minHeight: 120,
+    height: 124,
     backgroundColor: "#031240",
     position: "relative",
     overflow: "hidden",
     justifyContent: "center",
     alignItems: "center",
+    flexShrink: 0,
   },
   followPhotoImg: {
-    width: "100%",
-    height: "100%",
+    width: 124,
+    height: 124,
   },
   followPhotoFade: {
     position: "absolute",
     top: 0,
     bottom: 0,
-    right: -1,
+    right: 0,
     width: 30,
   },
   followPhotoPlaceholder: {
-    flex: 1,
-    width: "100%",
+    width: 124,
+    height: 124,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "#031240",

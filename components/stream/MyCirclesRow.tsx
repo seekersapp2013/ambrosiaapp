@@ -113,12 +113,12 @@ export function MyCirclesRow({ circle, onPress }: MyCirclesRowProps) {
       {/* 2. Middle Content Section */}
       <View style={styles.detailsContainer}>
         {/* Title */}
-        <Text style={styles.title} numberOfLines={1}>
+        <Text style={styles.title} numberOfLines={1} allowFontScaling={false}>
           {circle.name}
         </Text>
 
         {/* 2-line snippet */}
-        <Text style={styles.description} numberOfLines={2}>
+        <Text style={styles.description} numberOfLines={2} allowFontScaling={false}>
           {snippet}
         </Text>
 
@@ -126,11 +126,11 @@ export function MyCirclesRow({ circle, onPress }: MyCirclesRowProps) {
         <View style={styles.metaRow}>
           <View style={styles.membersWrap}>
             <Ionicons name="people" size={10} color="#0B2253" />
-            <Text style={styles.membersText}>
+            <Text style={styles.membersText} allowFontScaling={false}>
               {circle.currentMembers ?? 0} {circle.currentMembers === 1 ? "member" : "members"}
             </Text>
           </View>
-          <Text style={styles.authorText} numberOfLines={1}>
+          <Text style={styles.authorText} numberOfLines={1} allowFontScaling={false}>
             {authorDisplay}
           </Text>
         </View>
@@ -184,7 +184,7 @@ export function MyCirclesRow({ circle, onPress }: MyCirclesRowProps) {
           onPress={onPress}
           activeOpacity={0.8}
         >
-          <Text style={styles.exploreBtnText}>Explore</Text>
+          <Text style={styles.exploreBtnText} allowFontScaling={false}>Explore</Text>
         </TouchableOpacity>
       </View>
     </TouchableOpacity>
@@ -235,6 +235,7 @@ const styles = StyleSheet.create({
     paddingRight: 4,
     justifyContent: "space-between",
     minWidth: 0,
+    overflow: "hidden",
   },
   title: {
     fontSize: 11.5,
