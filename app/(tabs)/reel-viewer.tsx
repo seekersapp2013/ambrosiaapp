@@ -46,6 +46,7 @@ import { Colors } from "@/tokens/colors";
 import { typeScale } from "@/tokens/typography";
 import { spacing } from "@/tokens/spacing";
 import { useNavigationHistory } from "@/context/NavigationHistoryContext";
+import { usePulseReadTracker } from "@/hooks/usePulseReadTracker";
 
 const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get("window");
 
@@ -115,6 +116,14 @@ function ViewerContent() {
   useEffect(() => {
     if (player) player.muted = isMuted;
   }, [isMuted, player]);
+
+  usePulseReadTracker({
+    reelId: reel?._id,
+    player,
+    isActive: true,
+    canPlay: Boolean(canPlay),
+    showSensitiveGate: Boolean(showSensitiveGate),
+  });
 
   // ── Double-tap to pause/play ───────────────────────────────────────────────
   const handleTap = useCallback(() => {

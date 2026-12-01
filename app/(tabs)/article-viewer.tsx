@@ -11,7 +11,7 @@
  *      bottom of the screen above the tab bar.
  */
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
   View,
   Text,
@@ -21,6 +21,10 @@ import {
   StyleSheet,
   ActivityIndicator,
   Platform,
+  AppState,
+  AppStateStatus,
+  NativeSyntheticEvent,
+  NativeScrollEvent,
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useQuery, useMutation } from "convex/react";
@@ -239,6 +243,19 @@ export default function ArticleViewerScreen() {
   const [accessGranted, setAccessGranted] = useState(false);
   const readRecorded = useRef(false);
 
+  // ── Reading progress & time-spent refs ────────────────────────────────────
+  const scrollHeightRef       = useRef(0);
+  const scrollYRef            = useRef(0);
+  const bodyContainerYRef     = useRef(0);
+  const articleBodyYRef       = useRef(0);
+  const articleBodyHeightRef  = useRef(0);
+  const maxScrollPctRef       = useRef(0);
+  const maxParagraphsReadRef  = useRef(0);
+  const lastFlushedPctRef     = useRef(0);
+  const lastFlushedParaRef    = useRef(0);
+  const pendingTimeRef        = useRef(0);
+  const appActiveRef          = useRef(AppState.currentState === "active");
+
   // ── Data ──────────────────────────────────────────────────────────────────
   const article = useQuery(
     api.articles.getArticleById,
@@ -267,14 +284,115 @@ export default function ArticleViewerScreen() {
   //   - article is not gated, OR
   //   - access check has resolved AND user has access
   const canViewBody = !isGated || (accessResolved && resolvedAccess);
+  const totalParagraphs = countArticleParagraphs(article?.contentHtml);
 
-  // ── Record read once body becomes visible ─────────────────────────────────
+  // Reset per-article tracking state when articleId changes
   useEffect(() => {
-    if (canViewBody && articleId && !readRecorded.current) {
-      readRecorded.current = true;
-      recordRead({ articleId: articleId as Id<"articles"> }).catch(() => {});
+    readRecorded.current = false;
+    scrollYRef.current = 0;
+    maxScrollPctRef.current = 0;
+    maxParagraphsReadRef.current = 0;
+    lastFlushedPctRef.current = 0;
+    lastFlushedParaRef.current = 0;
+    pendingTimeRef.current = 0;
+  }, [articleId]);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (nextState: AppStateStatus) => {
+      appActiveRef.current = nextState === "active";
+    });
+    return () => sub.remove();
+  }, []);
+
+  const updateScrollProgress = useCallback(() => {
+    if (!canViewBody || !article?.contentHtml) return;
+    const viewportH = scrollHeightRef.current;
+    const bodyH = articleBodyHeightRef.current;
+    if (viewportH <= 0 || bodyH <= 0) return;
+
+    const bodyTopY = bodyContainerYRef.current + articleBodyYRef.current;
+    const viewportBottom = scrollYRef.current + viewportH;
+    const readIntoBody = Math.max(0, viewportBottom - bodyTopY);
+    const fraction = Math.max(0, Math.min(1, readIntoBody / bodyH));
+    const pct = Math.round(fraction * 100);
+    const paras =
+      totalParagraphs > 0
+        ? Math.min(totalParagraphs, Math.max(1, Math.round(fraction * totalParagraphs)))
+        : 0;
+
+    if (pct > maxScrollPctRef.current) {
+      maxScrollPctRef.current = pct;
     }
-  }, [canViewBody, articleId, recordRead]);
+    if (paras > maxParagraphsReadRef.current) {
+      maxParagraphsReadRef.current = paras;
+    }
+  }, [canViewBody, article?.contentHtml, totalParagraphs]);
+
+  const flushReadProgress = useCallback(
+    (force = false) => {
+      if (!articleId || !canViewBody) return;
+      const timeDelta = Math.floor(pendingTimeRef.current);
+      const pctDiff = maxScrollPctRef.current - lastFlushedPctRef.current;
+      const paraDiff = maxParagraphsReadRef.current - lastFlushedParaRef.current;
+      const hasProgress = pctDiff >= (force ? 1 : 10) || paraDiff >= 1;
+
+      if (timeDelta <= 0 && !hasProgress) return;
+
+      pendingTimeRef.current -= timeDelta;
+      lastFlushedPctRef.current = maxScrollPctRef.current;
+      lastFlushedParaRef.current = maxParagraphsReadRef.current;
+
+      recordRead({
+        articleId: articleId as Id<"articles">,
+        paragraphsRead: maxParagraphsReadRef.current > 0 ? maxParagraphsReadRef.current : undefined,
+        totalParagraphs: totalParagraphs > 0 ? totalParagraphs : undefined,
+        scrollPercentage: maxScrollPctRef.current > 0 ? maxScrollPctRef.current : undefined,
+        timeSpentDeltaSeconds: timeDelta > 0 ? timeDelta : undefined,
+      }).catch(() => {});
+    },
+    [articleId, canViewBody, totalParagraphs, recordRead]
+  );
+
+  // ── Record initial read & periodic progress flush ─────────────────────────
+  useEffect(() => {
+    if (!canViewBody || !articleId) return;
+
+    if (!readRecorded.current) {
+      readRecorded.current = true;
+      updateScrollProgress();
+      recordRead({
+        articleId: articleId as Id<"articles">,
+        paragraphsRead: maxParagraphsReadRef.current > 0 ? maxParagraphsReadRef.current : undefined,
+        totalParagraphs: totalParagraphs > 0 ? totalParagraphs : undefined,
+        scrollPercentage: maxScrollPctRef.current > 0 ? maxScrollPctRef.current : undefined,
+      }).catch(() => {});
+    }
+
+    let ticks = 0;
+    const interval = setInterval(() => {
+      if (!appActiveRef.current) return;
+      pendingTimeRef.current += 1;
+      ticks += 1;
+      if (ticks >= 10) {
+        ticks = 0;
+        flushReadProgress(false);
+      }
+    }, 1000);
+
+    return () => {
+      clearInterval(interval);
+      flushReadProgress(true);
+    };
+  }, [canViewBody, articleId, totalParagraphs, recordRead, updateScrollProgress, flushReadProgress]);
+
+  const handleScroll = useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      scrollYRef.current = e.nativeEvent.contentOffset.y;
+      scrollHeightRef.current = e.nativeEvent.layoutMeasurement.height;
+      updateScrollProgress();
+    },
+    [updateScrollProgress]
+  );
 
   // ── Guards ────────────────────────────────────────────────────────────────
   if (!articleId) {
@@ -329,6 +447,12 @@ export default function ArticleViewerScreen() {
         style={styles.scroll}
         contentContainerStyle={[styles.scrollContent, { paddingBottom: scrollBottomPad }]}
         showsVerticalScrollIndicator={false}
+        onScroll={handleScroll}
+        scrollEventThrottle={200}
+        onLayout={(e) => {
+          scrollHeightRef.current = e.nativeEvent.layout.height;
+          updateScrollProgress();
+        }}
       >
         <MobileCard>
           <TopNav showBackButton={false} feedLabel="ARTICLE" />
@@ -363,7 +487,13 @@ export default function ArticleViewerScreen() {
             );
           })()}
 
-          <View style={styles.body}>
+          <View
+            style={styles.body}
+            onLayout={(e) => {
+              bodyContainerYRef.current = e.nativeEvent.layout.y;
+              updateScrollProgress();
+            }}
+          >
             {/* ── Gated badge ──────────────────────────────────── */}
             {isGated && (
               <View style={[styles.gatedBadge, { backgroundColor: C.amberSurface, borderColor: C.amberBorder }]}>
@@ -437,7 +567,15 @@ export default function ArticleViewerScreen() {
 
             {/* ── Full article body ─────────────────────────────── */}
             {canViewBody && article.contentHtml ? (
-              <ArticleBodyRenderer contentHtml={article.contentHtml} isDark={C.isDark} />
+              <View
+                onLayout={(e) => {
+                  articleBodyYRef.current = e.nativeEvent.layout.y;
+                  articleBodyHeightRef.current = e.nativeEvent.layout.height;
+                  updateScrollProgress();
+                }}
+              >
+                <ArticleBodyRenderer contentHtml={article.contentHtml} isDark={C.isDark} />
+              </View>
             ) : canViewBody && !article.contentHtml ? (
               <View style={styles.emptyBodyWrap}>
                 <Ionicons name="document-text-outline" size={32} color={C.textMuted} />
@@ -516,6 +654,30 @@ export default function ArticleViewerScreen() {
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
+function countArticleParagraphs(html?: string | null): number {
+  if (!html) return 0;
+  const trimmed = html.trim();
+  if (!trimmed) return 0;
+
+  // Count non-empty block elements (paragraphs, headings, list items, blockquotes)
+  const blockMatches = trimmed.match(/<(p|h[1-6]|li|blockquote|pre)\b[^>]*>[\s\S]*?<\/\1>/gi);
+  if (blockMatches && blockMatches.length > 0) {
+    const nonEmpty = blockMatches.filter(
+      (block) => block.replace(/<[^>]*>/g, "").replace(/&nbsp;/gi, " ").trim().length > 0
+    );
+    if (nonEmpty.length > 0) return nonEmpty.length;
+  }
+
+  // Fallback for plain text or <br>-separated content
+  const plainChunks = trimmed
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<[^>]*>/g, "")
+    .split(/\n{1,}/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return Math.max(1, plainChunks.length);
+}
+
 function formatTimeAgo(ts: number): string {
   const diff = Date.now() - ts;
   const mins = Math.floor(diff / 60000);

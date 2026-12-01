@@ -25,6 +25,7 @@ import { useRouter } from "expo-router";
 import { Colors } from "@/tokens/colors";
 import { typeScale } from "@/tokens/typography";
 import { spacing } from "@/tokens/spacing";
+import { usePulseReadTracker } from "@/hooks/usePulseReadTracker";
 
 const { width: SCREEN_W } = Dimensions.get("window");
 
@@ -109,6 +110,14 @@ export function ReelFeedItem({
   useEffect(() => {
     if (player) player.muted = isMuted;
   }, [isMuted, player]);
+
+  usePulseReadTracker({
+    reelId: reel._id,
+    player,
+    isActive,
+    canPlay: Boolean(canPlay),
+    showSensitiveGate: Boolean(showSensitiveGate),
+  });
 
   // ── Double-tap to play/pause ──────────────────────────────────────────────
   const handleTap = useCallback(() => {

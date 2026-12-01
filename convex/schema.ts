@@ -279,12 +279,29 @@ export default defineSchema({
     updatedAt: v.optional(v.number())
   }).index("by_user_article", ["userId", "articleId"]).index("by_article", ["articleId"]),
 
-  // ✅ Reads table (tracks if a user has opened an article)
+  // ✅ Reads table (tracks if a user has opened an article + reading progress & time spent)
   reads: defineTable({
     userId: v.id("users"),
     articleId: v.id("articles"),
+    paragraphsRead: v.optional(v.number()),
+    totalParagraphs: v.optional(v.number()),
+    scrollPercentage: v.optional(v.number()), // 0..100
+    timeSpentSeconds: v.optional(v.number()),
     createdAt: v.number(),
+    updatedAt: v.optional(v.number()),
   }).index("by_user_article", ["userId", "articleId"]).index("by_article", ["articleId"]),
+
+  // ✅ Reel / Pulse Reads table (tracks watch progress & time spent per pulse)
+  reelReads: defineTable({
+    userId: v.id("users"),
+    reelId: v.id("reels"),
+    watchedSeconds: v.optional(v.number()),
+    totalDurationSeconds: v.optional(v.number()),
+    watchPercentage: v.optional(v.number()), // 0..100
+    timeSpentSeconds: v.optional(v.number()),
+    createdAt: v.number(),
+    updatedAt: v.optional(v.number()),
+  }).index("by_user_reel", ["userId", "reelId"]).index("by_reel", ["reelId"]),
 
   // ✅ Bookmarks table
   bookmarks: defineTable({
@@ -1276,6 +1293,9 @@ export default defineSchema({
     interest: v.string(),
     source: v.string(), // "explicit" | "inferred" | "engagement"
     strength: v.number(), // 0-100
+    totalTimeSpentSeconds: v.optional(v.number()),
+    avgCompletionRate: v.optional(v.number()), // 0-100
+    consumptionCount: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.optional(v.number())
   }).index("by_user", ["userId"])

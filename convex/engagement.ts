@@ -715,18 +715,111 @@ export const totalClapsForArticle = query({
   },
 });
 
-// Record that a user has read an article
+// Record that a user has read an article and track scroll/paragraph depth + time spent
 export const recordArticleRead = mutation({
-  args: { articleId: v.id("articles") },
+  args: {
+    articleId: v.id("articles"),
+    paragraphsRead: v.optional(v.number()),
+    totalParagraphs: v.optional(v.number()),
+    scrollPercentage: v.optional(v.number()),
+    timeSpentDeltaSeconds: v.optional(v.number()),
+  },
   handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
     if (!userId) return null;
+
+    const now = Date.now();
+    const totalParagraphs =
+      args.totalParagraphs !== undefined ? Math.max(1, Math.round(args.totalParagraphs)) : undefined;
+    const rawParagraphs =
+      args.paragraphsRead !== undefined ? Math.max(0, Math.round(args.paragraphsRead)) : undefined;
+    const paragraphsRead =
+      rawParagraphs !== undefined && totalParagraphs !== undefined
+        ? Math.min(totalParagraphs, rawParagraphs)
+        : rawParagraphs;
+    const scrollPercentage =
+      args.scrollPercentage !== undefined
+        ? Math.max(0, Math.min(100, Math.round(args.scrollPercentage)))
+        : undefined;
+    const timeDelta =
+      args.timeSpentDeltaSeconds !== undefined
+        ? Math.max(0, Math.min(600, Math.round(args.timeSpentDeltaSeconds)))
+        : 0;
+
     const existing = await ctx.db
       .query("reads")
       .withIndex("by_user_article", (q) => q.eq("userId", userId).eq("articleId", args.articleId))
       .first();
-    if (existing) return existing._id;
-    const id = await ctx.db.insert("reads", { userId, articleId: args.articleId, createdAt: Date.now() });
+
+    if (existing) {
+      const prevParagraphs = existing.paragraphsRead ?? 0;
+      const prevTotal = existing.totalParagraphs;
+      const prevScroll = existing.scrollPercentage ?? 0;
+      const prevTime = existing.timeSpentSeconds ?? 0;
+
+      const nextTotal = totalParagraphs ?? prevTotal;
+      const nextParagraphs =
+        paragraphsRead !== undefined ? Math.max(prevParagraphs, paragraphsRead) : prevParagraphs;
+      const nextScroll =
+        scrollPercentage !== undefined ? Math.max(prevScroll, scrollPercentage) : prevScroll;
+      const nextTime = prevTime + timeDelta;
+
+      await ctx.db.patch(existing._id, {
+        ...(nextTotal !== undefined ? { totalParagraphs: nextTotal } : {}),
+        ...(paragraphsRead !== undefined || existing.paragraphsRead !== undefined
+          ? { paragraphsRead: nextParagraphs }
+          : {}),
+        ...(scrollPercentage !== undefined || existing.scrollPercentage !== undefined
+          ? { scrollPercentage: nextScroll }
+          : {}),
+        timeSpentSeconds: nextTime,
+        updatedAt: now,
+      });
+
+      const scrollStepIncrease = nextScroll - prevScroll >= 10;
+      const paragraphIncrease = nextParagraphs > prevParagraphs;
+      if (timeDelta > 0 || scrollStepIncrease || paragraphIncrease) {
+        await ctx.scheduler.runAfter(
+          0,
+          internal.userInterestTracking.trackConsumptionAndUpdateInterests,
+          {
+            userId,
+            contentType: "article",
+            contentId: args.articleId,
+            completionPercentage: nextScroll,
+            timeSpentDeltaSeconds: timeDelta,
+            isNewRead: false,
+          }
+        );
+      }
+
+      return existing._id;
+    }
+
+    const id = await ctx.db.insert("reads", {
+      userId,
+      articleId: args.articleId,
+      ...(paragraphsRead !== undefined ? { paragraphsRead } : {}),
+      ...(totalParagraphs !== undefined ? { totalParagraphs } : {}),
+      ...(scrollPercentage !== undefined ? { scrollPercentage } : {}),
+      timeSpentSeconds: timeDelta,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    await ctx.scheduler.runAfter(
+      0,
+      internal.userInterestTracking.trackConsumptionAndUpdateInterests,
+      {
+        userId,
+        contentType: "article",
+        contentId: args.articleId,
+        completionPercentage: scrollPercentage ?? 0,
+        timeSpentDeltaSeconds: timeDelta,
+        isNewRead: true,
+      }
+    );
+
     return id;
   },
 });
@@ -742,6 +835,183 @@ export const hasReadArticle = query({
       .withIndex("by_user_article", (q) => q.eq("userId", userId).eq("articleId", args.articleId))
       .first();
     return !!existing;
+  },
+});
+
+// Get detailed read progress for an article
+export const getArticleReadProgress = query({
+  args: { articleId: v.id("articles") },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) return null;
+    const existing = await ctx.db
+      .query("reads")
+      .withIndex("by_user_article", (q) => q.eq("userId", userId).eq("articleId", args.articleId))
+      .first();
+    if (!existing) {
+      return {
+        hasRead: false,
+        paragraphsRead: 0,
+        totalParagraphs: 0,
+        scrollPercentage: 0,
+        timeSpentSeconds: 0,
+      };
+    }
+    return {
+      hasRead: true,
+      paragraphsRead: existing.paragraphsRead ?? 0,
+      totalParagraphs: existing.totalParagraphs ?? 0,
+      scrollPercentage: existing.scrollPercentage ?? 0,
+      timeSpentSeconds: existing.timeSpentSeconds ?? 0,
+    };
+  },
+});
+
+// Record that a user has watched/read a pulse (reel) + track watch progress & time spent
+export const recordPulseRead = mutation({
+  args: {
+    reelId: v.id("reels"),
+    watchedSeconds: v.optional(v.number()),
+    totalDurationSeconds: v.optional(v.number()),
+    watchPercentage: v.optional(v.number()),
+    timeSpentDeltaSeconds: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) return null;
+
+    const now = Date.now();
+    const totalDuration =
+      args.totalDurationSeconds !== undefined && args.totalDurationSeconds > 0
+        ? Math.round(args.totalDurationSeconds)
+        : undefined;
+    const watched =
+      args.watchedSeconds !== undefined ? Math.max(0, Math.round(args.watchedSeconds)) : undefined;
+    const watchPct =
+      args.watchPercentage !== undefined
+        ? Math.max(0, Math.min(100, Math.round(args.watchPercentage)))
+        : totalDuration && watched !== undefined
+          ? Math.max(0, Math.min(100, Math.round((watched / totalDuration) * 100)))
+          : undefined;
+    const timeDelta =
+      args.timeSpentDeltaSeconds !== undefined
+        ? Math.max(0, Math.min(600, Math.round(args.timeSpentDeltaSeconds)))
+        : 0;
+
+    const existing = await ctx.db
+      .query("reelReads")
+      .withIndex("by_user_reel", (q) => q.eq("userId", userId).eq("reelId", args.reelId))
+      .first();
+
+    if (existing) {
+      const prevWatched = existing.watchedSeconds ?? 0;
+      const prevTotal = existing.totalDurationSeconds;
+      const prevPct = existing.watchPercentage ?? 0;
+      const prevTime = existing.timeSpentSeconds ?? 0;
+
+      const nextTotal = totalDuration ?? prevTotal;
+      const nextWatched = watched !== undefined ? Math.max(prevWatched, watched) : prevWatched;
+      const nextPct = watchPct !== undefined ? Math.max(prevPct, watchPct) : prevPct;
+      const nextTime = prevTime + timeDelta;
+
+      await ctx.db.patch(existing._id, {
+        ...(nextTotal !== undefined ? { totalDurationSeconds: nextTotal } : {}),
+        ...(watched !== undefined || existing.watchedSeconds !== undefined
+          ? { watchedSeconds: nextWatched }
+          : {}),
+        ...(watchPct !== undefined || existing.watchPercentage !== undefined
+          ? { watchPercentage: nextPct }
+          : {}),
+        timeSpentSeconds: nextTime,
+        updatedAt: now,
+      });
+
+      if (timeDelta > 0 || nextPct - prevPct >= 10) {
+        await ctx.scheduler.runAfter(
+          0,
+          internal.userInterestTracking.trackConsumptionAndUpdateInterests,
+          {
+            userId,
+            contentType: "reel",
+            contentId: args.reelId,
+            completionPercentage: nextPct,
+            timeSpentDeltaSeconds: timeDelta,
+            isNewRead: false,
+          }
+        );
+      }
+
+      return existing._id;
+    }
+
+    const id = await ctx.db.insert("reelReads", {
+      userId,
+      reelId: args.reelId,
+      ...(watched !== undefined ? { watchedSeconds: watched } : {}),
+      ...(totalDuration !== undefined ? { totalDurationSeconds: totalDuration } : {}),
+      ...(watchPct !== undefined ? { watchPercentage: watchPct } : {}),
+      timeSpentSeconds: timeDelta,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    await ctx.scheduler.runAfter(
+      0,
+      internal.userInterestTracking.trackConsumptionAndUpdateInterests,
+      {
+        userId,
+        contentType: "reel",
+        contentId: args.reelId,
+        completionPercentage: watchPct ?? 0,
+        timeSpentDeltaSeconds: timeDelta,
+        isNewRead: true,
+      }
+    );
+
+    return id;
+  },
+});
+
+// Check if current user has watched/read a pulse
+export const hasReadPulse = query({
+  args: { reelId: v.id("reels") },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) return false;
+    const existing = await ctx.db
+      .query("reelReads")
+      .withIndex("by_user_reel", (q) => q.eq("userId", userId).eq("reelId", args.reelId))
+      .first();
+    return !!existing;
+  },
+});
+
+// Get detailed watch progress for a pulse
+export const getPulseReadProgress = query({
+  args: { reelId: v.id("reels") },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) return null;
+    const existing = await ctx.db
+      .query("reelReads")
+      .withIndex("by_user_reel", (q) => q.eq("userId", userId).eq("reelId", args.reelId))
+      .first();
+    if (!existing) {
+      return {
+        hasRead: false,
+        watchedSeconds: 0,
+        totalDurationSeconds: 0,
+        watchPercentage: 0,
+        timeSpentSeconds: 0,
+      };
+    }
+    return {
+      hasRead: true,
+      watchedSeconds: existing.watchedSeconds ?? 0,
+      totalDurationSeconds: existing.totalDurationSeconds ?? 0,
+      watchPercentage: existing.watchPercentage ?? 0,
+      timeSpentSeconds: existing.timeSpentSeconds ?? 0,
+    };
   },
 });
 

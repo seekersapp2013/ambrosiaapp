@@ -21,10 +21,30 @@ export const getComprehensiveUserInterests = query({
     
     // Get social graph data
     const socialGraph = await generateSocialGraph(ctx, userId);
-    
+
+    // Get consumption-based topic time spent from userInterests
+    const trackedInterests = await ctx.db
+      .query("userInterests")
+      .withIndex("by_user_strength", (q: any) => q.eq("userId", userId))
+      .order("desc")
+      .take(50);
+
+    const timeSpentByTopic = trackedInterests
+      .filter((i: any) => (i.totalTimeSpentSeconds ?? 0) > 0)
+      .sort((a: any, b: any) => (b.totalTimeSpentSeconds ?? 0) - (a.totalTimeSpentSeconds ?? 0))
+      .slice(0, 25)
+      .map((i: any) => ({
+        topic: i.interest,
+        totalTimeSpentSeconds: i.totalTimeSpentSeconds ?? 0,
+        avgCompletionRate: i.avgCompletionRate ?? 0,
+        consumptionCount: i.consumptionCount ?? 0,
+        strength: i.strength,
+      }));
+
     return {
       staticInterests: profile?.interests || [],
       dynamicInterests,
+      timeSpentByTopic,
       socialGraph,
       lastUpdated: Date.now()
     };

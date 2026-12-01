@@ -34,35 +34,17 @@ export const trackEngagementAndUpdateInterests = internalMutation({
       createdAt: now,
     });
     
-    // 2. Get content analysis to extract topics
-    const analysis = await ctx.db
-      .query("contentAnalysis")
-      .withIndex("by_content", q =>
-        q.eq("contentType", args.contentType).eq("contentId", args.contentId)
-      )
-      .first();
-    
-    if (!analysis) {
-      // Content not analyzed yet, skip interest update
+    // 2. Get content analysis / tags to extract topics
+    const topics = await resolveContentTopics(ctx, args.contentType, args.contentId);
+    if (topics.length === 0) {
       return;
     }
-    
-    // 3. Extract topics and health topics
-    const topics = [
-      ...analysis.aiAnalysis.topics,
-      ...(analysis.aiAnalysis.healthTopics || []),
-      ...(analysis.aiAnalysis.keywords || []),
-    ];
-    
-    // 4. Calculate engagement strength based on type
+
+    // 3. Calculate engagement strength based on type
     const engagementStrength = getEngagementStrength(args.engagementType);
-    
-    // 5. Update or create interests for each topic
-    for (const topic of topics) {
-      if (!topic || topic.trim().length === 0) continue;
-      
-      const topicNormalized = topic.toLowerCase().trim();
-      
+
+    // 4. Update or create interests for each topic
+    for (const topicNormalized of topics) {
       // Check if interest already exists
       const existingInterest = await ctx.db
         .query("userInterests")
@@ -86,6 +68,134 @@ export const trackEngagementAndUpdateInterests = internalMutation({
           interest: topicNormalized,
           source: "inferred",
           strength: engagementStrength,
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+    }
+  },
+});
+
+/**
+ * Resolve deduplicated, normalized topic strings for an article or reel.
+ * Uses AI contentAnalysis when available and falls back to the content's tags.
+ */
+async function resolveContentTopics(
+  ctx: any,
+  contentType: string,
+  contentId: string
+): Promise<string[]> {
+  const rawTopics: string[] = [];
+
+  const analysis = await ctx.db
+    .query("contentAnalysis")
+    .withIndex("by_content", (q: any) =>
+      q.eq("contentType", contentType).eq("contentId", contentId)
+    )
+    .first();
+
+  if (analysis) {
+    rawTopics.push(
+      ...(analysis.aiAnalysis?.topics || []),
+      ...(analysis.aiAnalysis?.healthTopics || []),
+      ...(analysis.aiAnalysis?.keywords || []),
+    );
+  }
+
+  // Fallback / supplement with content tags so newly created or unanalyzed items still track
+  if (rawTopics.length === 0) {
+    try {
+      const doc = await ctx.db.get(contentId as any);
+      if (doc) {
+        if (Array.isArray(doc.tags)) rawTopics.push(...doc.tags);
+        if (typeof doc.category === "string" && doc.category.trim()) {
+          rawTopics.push(doc.category);
+        }
+      }
+    } catch {
+      // Ignore invalid ID format
+    }
+  }
+
+  const seen = new Set<string>();
+  const normalized: string[] = [];
+  for (const t of rawTopics) {
+    if (!t || typeof t !== "string") continue;
+    const clean = t.toLowerCase().trim();
+    if (!clean || seen.has(clean)) continue;
+    seen.add(clean);
+    normalized.push(clean);
+  }
+  return normalized;
+}
+
+// ============================================================================
+// TRACK CONTENT CONSUMPTION (SCROLL / WATCH DEPTH + TIME SPENT)
+// ============================================================================
+
+export const trackConsumptionAndUpdateInterests = internalMutation({
+  args: {
+    userId: v.id("users"),
+    contentType: v.union(v.literal("article"), v.literal("reel")),
+    contentId: v.string(),
+    completionPercentage: v.number(),
+    timeSpentDeltaSeconds: v.number(),
+    isNewRead: v.optional(v.boolean()),
+  },
+  handler: async (ctx, args) => {
+    const now = Date.now();
+    const topics = await resolveContentTopics(ctx, args.contentType, args.contentId);
+    if (topics.length === 0) return;
+
+    const completion = Math.max(0, Math.min(100, args.completionPercentage));
+    const timeDelta = Math.max(0, Math.min(600, args.timeSpentDeltaSeconds));
+
+    // Calculate strength delta from read/watch depth and time spent
+    let strengthBoost = 0;
+    if (args.isNewRead) {
+      strengthBoost += completion >= 50 ? 5 : 3;
+    }
+    if (timeDelta >= 5) {
+      strengthBoost += Math.min(8, Math.max(1, Math.floor(timeDelta / 15)));
+    }
+
+    for (const topicNormalized of topics) {
+      const existingInterest = await ctx.db
+        .query("userInterests")
+        .withIndex("by_user", (q) => q.eq("userId", args.userId))
+        .filter((q) => q.eq(q.field("interest"), topicNormalized))
+        .first();
+
+      if (existingInterest) {
+        const prevTime = existingInterest.totalTimeSpentSeconds ?? 0;
+        const prevCount = existingInterest.consumptionCount ?? 0;
+        const prevAvg = existingInterest.avgCompletionRate ?? 0;
+
+        const nextCount = args.isNewRead || prevCount === 0 ? prevCount + 1 : prevCount;
+        const nextAvgCompletion =
+          args.isNewRead || prevCount === 0
+            ? Math.round(((prevAvg * prevCount) + completion) / nextCount)
+            : Math.round(Math.max(prevAvg, completion));
+
+        const nextStrength = Math.min(100, existingInterest.strength + strengthBoost);
+
+        await ctx.db.patch(existingInterest._id, {
+          strength: nextStrength,
+          source: existingInterest.source === "explicit" ? "explicit" : "engagement",
+          totalTimeSpentSeconds: prevTime + timeDelta,
+          avgCompletionRate: nextAvgCompletion,
+          consumptionCount: nextCount,
+          updatedAt: now,
+        });
+      } else {
+        await ctx.db.insert("userInterests", {
+          userId: args.userId,
+          interest: topicNormalized,
+          source: "inferred",
+          strength: Math.max(3, strengthBoost),
+          totalTimeSpentSeconds: timeDelta,
+          avgCompletionRate: Math.round(completion),
+          consumptionCount: 1,
           createdAt: now,
           updatedAt: now,
         });

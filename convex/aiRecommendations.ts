@@ -417,6 +417,39 @@ export const buildUserProfile = internalQuery({
       .withIndex("by_user", (q) => q.eq("userId", args.userId))
       .collect();
 
+    // Recent article reads & pulse watches (for consumption depth & new-content discovery)
+    const [recentArticleReads, recentReelReads] = await Promise.all([
+      ctx.db
+        .query("reads")
+        .withIndex("by_user_article", (q) => q.eq("userId", args.userId))
+        .order("desc")
+        .take(150),
+      ctx.db
+        .query("reelReads")
+        .withIndex("by_user_reel", (q) => q.eq("userId", args.userId))
+        .order("desc")
+        .take(150),
+    ]);
+
+    const consumedProgress: Record<string, number> = {};
+    for (const r of recentArticleReads) {
+      consumedProgress[`article:${r.articleId}`] = r.scrollPercentage ?? 0;
+    }
+    for (const r of recentReelReads) {
+      consumedProgress[`reel:${r.reelId}`] = r.watchPercentage ?? 0;
+    }
+
+    const topicTimeSummary = dynamicInterests
+      .filter((i) => (i.totalTimeSpentSeconds ?? 0) > 0)
+      .sort((a, b) => (b.totalTimeSpentSeconds ?? 0) - (a.totalTimeSpentSeconds ?? 0))
+      .slice(0, 25)
+      .map((i) => ({
+        topic: i.interest,
+        totalTimeSpentSeconds: i.totalTimeSpentSeconds ?? 0,
+        avgCompletionRate: i.avgCompletionRate ?? 0,
+        consumptionCount: i.consumptionCount ?? 0,
+      }));
+
     return {
       userId: args.userId,
       // BUG FIX: was profile?.tags — field is profile.interests
@@ -425,7 +458,11 @@ export const buildUserProfile = internalQuery({
         topic: i.interest,
         strength: i.strength,
         source: i.source,
+        totalTimeSpentSeconds: i.totalTimeSpentSeconds ?? 0,
+        avgCompletionRate: i.avgCompletionRate ?? 0,
       })),
+      topicTimeSummary,
+      consumedProgress,
       // Legacy field kept for backward compat with calculateRecommendationScore
       interests: dynamicInterests.map((i) => i.interest),
       engagementHistory: engagement.map((e) => ({

@@ -488,8 +488,11 @@ export const generateFeedRecommendations = action({
           { articleId: article._id }
         );
 
+        const itemId = `article:${article._id}`;
+        const userCompletionPct = userProfile.consumedProgress?.[itemId];
+
         contentItems.push({
-          id: `article:${article._id}`,
+          id: itemId,
           contentType: "article",
           title: article.title || "",
           tags: article.tags || [],
@@ -501,6 +504,7 @@ export const generateFeedRecommendations = action({
           claps: engagementCounts.claps,
           bookmarks: engagementCounts.bookmarks,
           comments: engagementCounts.comments,
+          ...(userCompletionPct !== undefined ? { userCompletionPct } : {}),
           ...(analysis
             ? {
                 aiTopics: analysis.aiAnalysis.topics,
@@ -524,8 +528,11 @@ export const generateFeedRecommendations = action({
           { reelId: reel._id }
         );
 
+        const itemId = `reel:${reel._id}`;
+        const userCompletionPct = userProfile.consumedProgress?.[itemId];
+
         contentItems.push({
-          id: `reel:${reel._id}`,
+          id: itemId,
           contentType: "reel",
           caption: reel.caption || "",
           tags: reel.tags || [],
@@ -537,6 +544,7 @@ export const generateFeedRecommendations = action({
           claps: 0, // claps table is articles-only
           bookmarks: engagementCounts.bookmarks,
           comments: engagementCounts.comments,
+          ...(userCompletionPct !== undefined ? { userCompletionPct } : {}),
           ...(analysis
             ? {
                 aiTopics: analysis.aiAnalysis.topics,
@@ -683,8 +691,27 @@ async function callFeedRanker(
   const dynamicInterests = (userProfile.dynamicInterests ?? [])
     .slice(0, 50)
     .map(
-      (i: { topic: string; strength: number; source: string }) =>
-        `- ${i.topic} (strength: ${i.strength}, source: ${i.source})`
+      (i: {
+        topic: string;
+        strength: number;
+        source: string;
+        totalTimeSpentSeconds?: number;
+        avgCompletionRate?: number;
+      }) =>
+        `- ${i.topic} (strength: ${i.strength}, timeSpent: ${i.totalTimeSpentSeconds ?? 0}s, avgCompletion: ${i.avgCompletionRate ?? 0}%, source: ${i.source})`
+    )
+    .join("\n");
+
+  const topicTimeSpent = (userProfile.topicTimeSummary ?? [])
+    .slice(0, 25)
+    .map(
+      (t: {
+        topic: string;
+        totalTimeSpentSeconds: number;
+        avgCompletionRate: number;
+        consumptionCount: number;
+      }) =>
+        `- ${t.topic}: ${t.totalTimeSpentSeconds}s total across ${t.consumptionCount} items (avg completion: ${t.avgCompletionRate}%)`
     )
     .join("\n");
 
@@ -694,6 +721,7 @@ async function callFeedRanker(
     userId: String(userProfile.userId),
     profileInterests,
     dynamicInterests,
+    topicTimeSpent,
     followingIds,
     currentUserAuthorId: String(userProfile.userId), // own content capped at 5
     contentCount: contentItems.length,
@@ -796,6 +824,7 @@ function buildFeedRankerPrompt(vars: {
   userId: string;
   profileInterests: string;
   dynamicInterests: string;
+  topicTimeSpent: string;
   followingIds: string;
   currentUserAuthorId: string;
   contentCount: number;
@@ -808,7 +837,9 @@ Every item must appear in the output — never drop or add items.
 RULES:
 - Own-content rule: if an item's authorId matches ${vars.currentUserAuthorId}, cap its score at 5.
 - Following bonus: if an item's authorId appears in the following list, add +8 to its score.
-- Discovery: mark roughly 10–15% of items as discovery: true — high-quality items adjacent to the user's topic space.
+- Time-spent & depth signal: Topics where the user has spent significant reading/watching time (timeSpent) and high avgCompletion indicate deep genuine interest. Strongly prioritize recommending NEW, unread/unwatched content in those topics and closely related subtopics.
+- Freshness vs already consumed: If an item has userCompletionPct >= 80, the user has already finished it — rank it lower than unread/unwatched items on the same or related topics so new related content surfaces first.
+- Discovery: mark roughly 10–15% of items as discovery: true — high-quality items adjacent to the user's highest-time-spent topic space.
 - Use aiTopics, aiHealthTopics, aiKeywords, and aiCategory as primary relevance signals. Fall back to tags when AI analysis is absent.
 - Score each item 0–100. Higher = more relevant.
 - Self-verify: the ranked array length must equal ${vars.contentCount} exactly.
@@ -819,8 +850,11 @@ User ID: ${vars.userId}
 Declared interests (user stated these directly — highest confidence):
 ${vars.profileInterests}
 
-Behavioural interest profile (top 50 by strength, 0–100):
+Behavioural interest profile (top 50 by strength, 0–100, with time spent & completion):
 ${vars.dynamicInterests}
+
+Time spent by topic (prioritize new content in these and related topics):
+${vars.topicTimeSpent || "No reading/watching time recorded yet"}
 
 Authors this user follows (+8 bonus for each matching authorId):
 ${vars.followingIds}
