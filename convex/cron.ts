@@ -81,7 +81,7 @@ crons.daily(
 crons.interval(
   "process due tier renewals",
   { hours: 1 },
-  internal.tierPlans.processDueTierRenewals
+  (internal as any).tierPlans.processDueTierRenewals
 );
 
 export default crons;

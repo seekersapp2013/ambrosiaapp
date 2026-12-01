@@ -483,7 +483,7 @@ export const generateFeedRecommendations = action({
       });
 
       const viewerTierCtx = await ctx.runQuery(
-        internal.tierPlans.getUserTierContextInternal,
+        (internal as any).tierPlans.getUserTierContextInternal,
         { userId: args.userId }
       );
       if (!viewerTierCtx.hasAiFeed) {
@@ -491,7 +491,7 @@ export const generateFeedRecommendations = action({
       }
 
       const geoContext = viewerTierCtx.hasGeoTagging
-        ? await ctx.runQuery(internal.geoTagging.getUserGeoContextInternal, {
+        ? await ctx.runQuery((internal as any).geoTagging.getUserGeoContextInternal, {
             userId: args.userId,
           })
         : null;
@@ -507,7 +507,7 @@ export const generateFeedRecommendations = action({
       ];
       const authorBoostMap: Record<string, { tierName: string; aiVisibilityBoost: number }> =
         allAuthorIds.length > 0
-          ? await ctx.runQuery(internal.tierPlans.getAuthorVisibilityBoostMap, {
+          ? await ctx.runQuery((internal as any).tierPlans.getAuthorVisibilityBoostMap, {
               authorIds: allAuthorIds,
             })
           : {};

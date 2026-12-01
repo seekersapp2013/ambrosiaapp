@@ -294,15 +294,16 @@ export const subscribeToTier = mutation({
 
     // Notify user
     await ctx.db.insert("notifications", {
-      recipientId: userId,
+      userId,
       type: "system",
+      category: "system",
       title: `Subscribed to ${targetTier.name} Plan`,
       message: targetTier.isPaid
         ? `${targetTier.price} ${targetTier.currency} was deducted from your wallet for ${targetTier.name} (${cycle}).`
         : `You are now on the ${targetTier.name} plan.`,
-      data: { tierId: targetTier._id, subscriptionId },
+      metadata: { tierId: targetTier._id, subscriptionId },
       isRead: false,
-      priority: "normal",
+      priority: "medium",
       createdAt: now,
     });
 
@@ -747,11 +748,12 @@ export const processDueTierRenewals = internalMutation({
         });
 
         await ctx.db.insert("notifications", {
-          recipientId: sub.userId,
+          userId: sub.userId,
           type: "system",
+          category: "system",
           title: `${tier.name} Plan Renewal Failed`,
           message: `Insufficient ${tier.currency} wallet balance to renew ${tier.name} (${tier.price} ${tier.currency}). Fund your wallet to restore your tier benefits.`,
-          data: { tierId: tier._id, subscriptionId: sub._id },
+          metadata: { tierId: tier._id, subscriptionId: sub._id },
           isRead: false,
           priority: "high",
           createdAt: now,
