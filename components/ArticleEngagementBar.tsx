@@ -326,19 +326,19 @@ export function ArticleEngagementBar({
             label={repostStatus?.reposted ? "Undo repost" : "Repost to followers"}
           >
             {repostLoading ? (
-              <ActivityIndicator size="small" color="#00E600" />
+              <ActivityIndicator size="small" color="#FFFFFF" />
             ) : (
               <Ionicons
                 name="repeat"
                 size={22}
-                color={repostStatus?.reposted ? "#00E600" : engIcon}
+                color={repostStatus?.reposted ? "#FFFFFF" : engIcon}
               />
             )}
             <Text
               style={[
                 styles.btnLabel,
                 { color: engText },
-                repostStatus?.reposted && { color: "#00E600" },
+                repostStatus?.reposted && { color: "#FFFFFF" },
               ]}
               allowFontScaling={false}
             >

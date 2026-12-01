@@ -441,7 +441,7 @@ export function FeedSignatureCard({
                   </Text>
                 </View>
 
-                {/* 5. Repost indicator (shown in green when reposted) */}
+                {/* 5. Repost indicator */}
                 {isReposted && (
                   <View
                     style={styles.engagementBtn}
@@ -450,7 +450,7 @@ export function FeedSignatureCard({
                     <Ionicons
                       name="repeat"
                       size={Math.round(17 * scale)}
-                      color="#00E600"
+                      color="#FFFFFF"
                     />
                     <Text
                       style={[
@@ -458,8 +458,6 @@ export function FeedSignatureCard({
                         {
                           fontSize: Math.max(7.5, Math.round(8.5 * scale * 10) / 10),
                           marginTop: Math.round(1 * scale),
-                          color: "#00E600",
-                          fontWeight: "700",
                         },
                       ]}
                       numberOfLines={1}

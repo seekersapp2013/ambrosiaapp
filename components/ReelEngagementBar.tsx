@@ -332,19 +332,16 @@ export function ReelEngagementBar({
             label={repostStatus?.reposted ? "Undo repost" : "Repost to followers"}
           >
             {repostLoading ? (
-              <ActivityIndicator size="small" color="#00E600" />
+              <ActivityIndicator size="small" color="#fff" />
             ) : (
               <Ionicons
                 name="repeat"
                 size={26}
-                color={repostStatus?.reposted ? "#00E600" : "#fff"}
+                color="#fff"
               />
             )}
             <Text
-              style={[
-                styles.btnLabel,
-                repostStatus?.reposted && { color: "#00E600" },
-              ]}
+              style={styles.btnLabel}
               allowFontScaling={false}
             >
               {repostStatus?.reposted ? "Reposted" : "Repost"}
