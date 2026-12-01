@@ -356,6 +356,7 @@ export function TransactionCard({
 // ─────────────────────────────────────────────────────────────────────────────
 interface EmptyStateProps {
   icon?: keyof typeof Ionicons.glyphMap;
+  iconNode?: React.ReactNode;
   title: string;
   subtitle?: string;
   action?: React.ReactNode;
@@ -364,6 +365,7 @@ interface EmptyStateProps {
 
 export function EmptyStateCard({
   icon = 'file-tray-outline',
+  iconNode,
   title,
   subtitle,
   action,
@@ -374,7 +376,7 @@ export function EmptyStateCard({
   return (
     <View style={[staticStyles.emptyContainer, style]}>
       <View style={[staticStyles.emptyIconWrap, { backgroundColor: C.bgElevated }]}>
-        <Ionicons name={icon} size={48} color={C.iconSecondary} />
+        {iconNode ?? <Ionicons name={icon} size={48} color={C.iconSecondary} />}
       </View>
       <Text style={[staticStyles.emptyTitle, { color: C.textPrimary }]} allowFontScaling={true}>
         {title}

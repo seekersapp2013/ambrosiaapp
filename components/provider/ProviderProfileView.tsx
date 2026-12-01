@@ -15,7 +15,7 @@ import { useQuery, useMutation, useConvexAuth } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
 import { useRouter } from "expo-router";
-import { Ionicons, FontAwesome } from "@expo/vector-icons";
+import { Ionicons, FontAwesome, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
 
@@ -42,15 +42,26 @@ import { GuestAuthModal } from "@/components/GuestAuthModal";
 
 type PublicProfileTab = "reviews" | "posts" | "interests" | "followers" | "following";
 
-const ALL_PUBLIC_TABS: {
-  key: PublicProfileTab;
-  icon: keyof typeof Ionicons.glyphMap;
-  activeIcon: keyof typeof Ionicons.glyphMap;
-  label: string;
-}[] = [
+type PublicTabDef =
+  | {
+      key: PublicProfileTab;
+      iconSet?: "ionicons";
+      icon: keyof typeof Ionicons.glyphMap;
+      activeIcon: keyof typeof Ionicons.glyphMap;
+      label: string;
+    }
+  | {
+      key: PublicProfileTab;
+      iconSet: "mci";
+      icon: keyof typeof MaterialCommunityIcons.glyphMap;
+      activeIcon: keyof typeof MaterialCommunityIcons.glyphMap;
+      label: string;
+    };
+
+const ALL_PUBLIC_TABS: PublicTabDef[] = [
   { key: "reviews",   icon: "star-outline",       activeIcon: "star",       label: "Reviews" },
   { key: "posts",     icon: "grid-outline",       activeIcon: "grid",       label: "Posts" },
-  { key: "interests", icon: "heart-outline",      activeIcon: "heart",      label: "Topics" },
+  { key: "interests", iconSet: "mci", icon: "stethoscope", activeIcon: "stethoscope", label: "Specialities" },
   { key: "followers", icon: "people-outline",     activeIcon: "people",     label: "Followers" },
   { key: "following", icon: "person-add-outline", activeIcon: "person-add", label: "Following" },
 ];
@@ -379,9 +390,9 @@ export function ProviderProfileView({
     if (!topics.length) {
       return (
         <EmptyStateCard
-          icon="heart-outline"
-          title="No topics listed"
-          subtitle="This provider hasn't selected any health topics yet."
+          iconNode={<MaterialCommunityIcons name="stethoscope" size={48} color={C.iconSecondary} />}
+          title="No specialities listed"
+          subtitle="This provider hasn't selected any specialities yet."
           style={styles.emptyPad}
         />
       );
@@ -389,7 +400,7 @@ export function ProviderProfileView({
     return (
       <View style={styles.interestsWrap}>
         <Text style={[styles.sectionLabel, { color: C.textMuted }]} allowFontScaling={false}>
-          Health Topics & Specialties
+          Specialities
         </Text>
         <View style={styles.chipsRow}>
           {topics.map((interest: string, idx: number) => {
@@ -796,11 +807,19 @@ export function ProviderProfileView({
                 accessibilityState={{ selected: active }}
                 style={[styles.tabItem, active && [styles.tabItemActive, { borderBottomColor: C.actionPrimary }]]}
               >
-                <Ionicons
-                  name={active ? tab.activeIcon : tab.icon}
-                  size={20}
-                  color={active ? C.iconAccent : C.iconDisabled}
-                />
+                {tab.iconSet === "mci" ? (
+                  <MaterialCommunityIcons
+                    name={active ? tab.activeIcon : tab.icon}
+                    size={20}
+                    color={active ? C.iconAccent : C.iconDisabled}
+                  />
+                ) : (
+                  <Ionicons
+                    name={active ? tab.activeIcon : tab.icon}
+                    size={20}
+                    color={active ? C.iconAccent : C.iconDisabled}
+                  />
+                )}
                 <Text
                   style={[
                     styles.tabLabel,
