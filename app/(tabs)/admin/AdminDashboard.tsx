@@ -298,6 +298,8 @@ export default function AdminDashboard() {
               <Text style={[styles.sectionChipLabel, { color: C.textMuted }]} allowFontScaling={false}>TIER SYSTEM</Text>
             </View>
             <View style={styles.actionTilesGrid}>
+              <ActionTile icon="layers-outline" label="Tier Plans" onPress={() => router.push("/(screens)/admin/tier-plans")}
+                iconBg="rgba(0, 230, 0, 0.14)" iconColor="#00E600" C={C} />
               <ActionTile icon="shield-checkmark-outline" label="Revalidate" onPress={() => router.push("/(screens)/admin/tier-revalidation")}
                 iconBg="rgba(0, 191, 166, 0.12)" iconColor="#00BFA6" C={C} />
               <ActionTile icon="options-outline" label="Settings & Rules" onPress={() => router.push("/(screens)/admin/tier-settings")}

@@ -4,6 +4,7 @@ import { getAuthUserId } from "@convex-dev/auth/server";
 import { api, internal } from "./_generated/api";
 import { Id } from "./_generated/dataModel";
 import { hasPermission, notifyContentCreator } from "./moderationHelpers";
+import { checkUserFeatureAccess } from "./tierPlans";
 
 // Create a new article
 export const createArticle = mutation({
@@ -26,10 +27,31 @@ export const createArticle = mutation({
     categoryIds: v.optional(v.array(v.id("categories"))),
     categories: v.optional(v.array(v.string())),
     category: v.optional(v.string()),
+    // Geo-tagging fields
+    geoCity: v.optional(v.string()),
+    geoRegion: v.optional(v.string()),
+    geoCountry: v.optional(v.string()),
+    geoLabel: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
     if (!userId) throw new Error("Not authenticated");
+
+    // Tier-based feature gating
+    const articleAccess = await checkUserFeatureAccess(ctx, userId, "create_articles");
+    if (!articleAccess.allowed) {
+      throw new Error(
+        `Your current plan (${articleAccess.tierName}) does not include writing articles. Please upgrade your tier plan.`
+      );
+    }
+    if (args.isGated) {
+      const gatedAccess = await checkUserFeatureAccess(ctx, userId, "gated_content");
+      if (!gatedAccess.allowed) {
+        throw new Error(
+          `Your current plan (${gatedAccess.tierName}) does not include monetized gated content. Please upgrade your tier plan.`
+        );
+      }
+    }
 
     // Validate circle content permissions
     let resolvedCircleId = args.circleId;
@@ -151,6 +173,11 @@ export const createArticle = mutation({
       // Circle content fields
       circleId: resolvedCircleId,
       isCircleOnly: resolvedIsCircleOnly || undefined,
+      // Geo-tagging fields
+      geoCity: args.geoCity,
+      geoRegion: args.geoRegion,
+      geoCountry: args.geoCountry,
+      geoLabel: args.geoLabel,
       // Moderation fields
       approvalStatus: requiresApproval ? "PENDING" : "NOT_REQUIRED",
       approvalRequestedAt: requiresApproval ? now : undefined,

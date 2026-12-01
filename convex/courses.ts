@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import { mutation, query, internalMutation } from "./_generated/server";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { api, internal } from "./_generated/api";
+import { checkUserFeatureAccess } from "./tierPlans";
 
 // Create a new course
 export const createCourse = mutation({
@@ -16,6 +17,13 @@ export const createCourse = mutation({
   handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
     if (!userId) throw new Error("Not authenticated");
+
+    const courseAccess = await checkUserFeatureAccess(ctx, userId, "create_courses");
+    if (!courseAccess.allowed) {
+      throw new Error(
+        `Your current plan (${courseAccess.tierName}) does not include creating courses. Please upgrade your tier plan.`
+      );
+    }
 
     // Validate required fields
     if (!args.title.trim()) {

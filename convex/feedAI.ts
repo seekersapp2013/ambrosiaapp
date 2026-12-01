@@ -2,6 +2,7 @@ import { query, action, internalQuery } from "./_generated/server";
 import { v } from "convex/values";
 import { api, internal } from "./_generated/api";
 import { getAuthUserId } from "@convex-dev/auth/server";
+import { checkUserFeatureAccess } from "./tierPlans";
 
 // ============================================================================
 // AI-ENHANCED UNIFIED FEED QUERY
@@ -20,6 +21,18 @@ export const listUnifiedFeedAI = query({
 
     if (!userId || args.useAI === false) {
       return await getRegularFeed(ctx, limit);
+    }
+
+    // Tier-based feature gating for AI Feed
+    const aiAccess = await checkUserFeatureAccess(ctx, userId, "ai_feed");
+    if (!aiAccess.allowed) {
+      const regularFeed = await getRegularFeed(ctx, limit);
+      return {
+        items: regularFeed,
+        useAI: false,
+        source: "tier_locked",
+        tierName: aiAccess.tierName,
+      };
     }
 
     try {
@@ -459,7 +472,7 @@ export const generateFeedRecommendations = action({
         return { success: false, reason: "no_nova_key", keySource };
       }
 
-      // 1. User context
+      // 1. User context + Tier & Geo-Tagging context
       const userProfile = await ctx.runQuery(internal.aiRecommendations.buildUserProfile, {
         userId: args.userId,
       });
@@ -469,9 +482,35 @@ export const generateFeedRecommendations = action({
         userId: args.userId,
       });
 
+      const viewerTierCtx = await ctx.runQuery(
+        internal.tierPlans.getUserTierContextInternal,
+        { userId: args.userId }
+      );
+      if (!viewerTierCtx.hasAiFeed) {
+        return { success: false, reason: "tier_feature_disabled", keySource };
+      }
+
+      const geoContext = viewerTierCtx.hasGeoTagging
+        ? await ctx.runQuery(internal.geoTagging.getUserGeoContextInternal, {
+            userId: args.userId,
+          })
+        : null;
+
       // 2. Content to rank (up to 100 items)
       const articles = await ctx.runQuery(api.articles.listFeed, { limit: 100 });
       const reels = await ctx.runQuery(api.reels.listReels, { limit: 100 });
+
+      // Resolve author AI visibility boosts from their subscription tiers
+      const allAuthorIds = [
+        ...articles.map((a: any) => a.authorId),
+        ...reels.map((r: any) => r.authorId),
+      ];
+      const authorBoostMap: Record<string, { tierName: string; aiVisibilityBoost: number }> =
+        allAuthorIds.length > 0
+          ? await ctx.runQuery(internal.tierPlans.getAuthorVisibilityBoostMap, {
+              authorIds: allAuthorIds,
+            })
+          : {};
 
       // 3. Attach AI analysis fields to each item
       const contentItems: any[] = [];
@@ -497,6 +536,11 @@ export const generateFeedRecommendations = action({
           title: article.title || "",
           tags: article.tags || [],
           authorId: article.authorId,
+          authorTier: authorBoostMap[article.authorId]?.tierName ?? "Default",
+          authorAiVisibilityBoost: authorBoostMap[article.authorId]?.aiVisibilityBoost ?? 0,
+          ...(article.geoLabel ? { geoLabel: article.geoLabel } : {}),
+          ...(article.geoCity ? { geoCity: article.geoCity } : {}),
+          ...(article.geoCountry ? { geoCountry: article.geoCountry } : {}),
           createdAt: article.createdAt,
           isGated: article.isGated ?? false,
           views: article.views ?? 0,
@@ -537,6 +581,11 @@ export const generateFeedRecommendations = action({
           caption: reel.caption || "",
           tags: reel.tags || [],
           authorId: reel.authorId,
+          authorTier: authorBoostMap[reel.authorId]?.tierName ?? "Default",
+          authorAiVisibilityBoost: authorBoostMap[reel.authorId]?.aiVisibilityBoost ?? 0,
+          ...(reel.geoLabel ? { geoLabel: reel.geoLabel } : {}),
+          ...(reel.geoCity ? { geoCity: reel.geoCity } : {}),
+          ...(reel.geoCountry ? { geoCountry: reel.geoCountry } : {}),
           createdAt: reel.createdAt,
           isGated: reel.isGated ?? false,
           views: reel.views ?? 0,
@@ -569,7 +618,7 @@ export const generateFeedRecommendations = action({
       let rankerStatusCode: number | undefined;
 
       if (contentItems.length <= MAX_BATCH) {
-        const result = await callFeedRanker(ctx, novaKey, userProfile, profileDoc, contentItems);
+        const result = await callFeedRanker(ctx, novaKey, userProfile, profileDoc, contentItems, geoContext);
         rankedItems = result.items;
         rankerErrorReason = result.errorReason;
         rankerErrorMessage = result.errorMessage;
@@ -580,14 +629,30 @@ export const generateFeedRecommendations = action({
         const batch2 = contentItems.slice(MAX_BATCH, MAX_BATCH * 2);
 
         const [result1, result2] = await Promise.all([
-          callFeedRanker(ctx, novaKey, userProfile, profileDoc, batch1),
-          callFeedRanker(ctx, novaKey, userProfile, profileDoc, batch2),
+          callFeedRanker(ctx, novaKey, userProfile, profileDoc, batch1, geoContext),
+          callFeedRanker(ctx, novaKey, userProfile, profileDoc, batch2, geoContext),
         ]);
 
         rankedItems = [...result1.items, ...result2.items].sort((a, b) => b.score - a.score);
         rankerErrorReason = result1.errorReason || result2.errorReason;
         rankerErrorMessage = result1.errorMessage || result2.errorMessage;
         rankerStatusCode = result1.statusCode || result2.statusCode;
+      }
+
+      // Apply admin-configured tier AI visibility boost deterministically
+      if (rankedItems.length > 0) {
+        const itemById = new Map(contentItems.map((c) => [c.id, c]));
+        rankedItems = rankedItems
+          .map((r) => {
+            const src = itemById.get(r.id);
+            const boost = src?.authorAiVisibilityBoost ?? 0;
+            const bonus = Math.round(boost * 0.15); // 0..15 deterministic boost on 0-100 scale
+            return {
+              ...r,
+              score: Math.min(100, r.score + bonus),
+            };
+          })
+          .sort((a, b) => b.score - a.score);
       }
 
       if (rankedItems.length === 0) {
@@ -684,7 +749,11 @@ async function callFeedRanker(
   novaKey: string,
   userProfile: any,
   profileDoc: any,
-  contentItems: any[]
+  contentItems: any[],
+  geoContext?: {
+    currentLocation: { displayName: string; city?: string; country?: string; countryCode?: string } | null;
+    frequentLocations: Array<{ displayName: string; city?: string; country?: string; countryCode?: string; visitCount: number }>;
+  } | null
 ): Promise<FeedRankerResult> {
   const profileInterests = (profileDoc?.interests ?? []).join(", ");
 
@@ -717,6 +786,16 @@ async function callFeedRanker(
 
   const followingIds = (userProfile.following ?? []).join("\n");
 
+  const currentLocStr = geoContext?.currentLocation
+    ? `${geoContext.currentLocation.displayName}`
+    : "Unknown / Geo-tagging disabled";
+  const frequentLocsStr =
+    geoContext && geoContext.frequentLocations.length > 0
+      ? geoContext.frequentLocations
+          .map((l) => `- ${l.displayName} (visited ${l.visitCount}x)`)
+          .join("\n")
+      : "None recorded";
+
   const prompt = buildFeedRankerPrompt({
     userId: String(userProfile.userId),
     profileInterests,
@@ -724,6 +803,9 @@ async function callFeedRanker(
     topicTimeSpent,
     followingIds,
     currentUserAuthorId: String(userProfile.userId), // own content capped at 5
+    currentLocation: currentLocStr,
+    frequentLocations: frequentLocsStr,
+    geoTaggingActive: Boolean(geoContext),
     contentCount: contentItems.length,
     contentItems: JSON.stringify(contentItems, null, 2),
   });
@@ -827,6 +909,9 @@ function buildFeedRankerPrompt(vars: {
   topicTimeSpent: string;
   followingIds: string;
   currentUserAuthorId: string;
+  currentLocation: string;
+  frequentLocations: string;
+  geoTaggingActive: boolean;
   contentCount: number;
   contentItems: string;
 }): string {
@@ -837,6 +922,12 @@ Every item must appear in the output — never drop or add items.
 RULES:
 - Own-content rule: if an item's authorId matches ${vars.currentUserAuthorId}, cap its score at 5.
 - Following bonus: if an item's authorId appears in the following list, add +8 to its score.
+- Tier AI Visibility Boost: each content item has authorAiVisibilityBoost (0–100, configured by platform admin for the author's subscription tier). Factor this proportionally into ranking (up to +15 points for 100% boost) so higher-tier creators receive the admin-configured visibility.
+${
+  vars.geoTaggingActive
+    ? `- Geo-Tagging rule: if an item's geoLabel, geoCity, geoCountry, or topics match the user's current location (${vars.currentLocation}) add +12 to its score; if it matches one of the user's frequent locations, add +8 to its score, and mention the location match in reasons.`
+    : ""
+}
 - Time-spent & depth signal: Topics where the user has spent significant reading/watching time (timeSpent) and high avgCompletion indicate deep genuine interest. Strongly prioritize recommending NEW, unread/unwatched content in those topics and closely related subtopics.
 - Freshness vs already consumed: If an item has userCompletionPct >= 80, the user has already finished it — rank it lower than unread/unwatched items on the same or related topics so new related content surfaces first.
 - Discovery: mark roughly 10–15% of items as discovery: true — high-quality items adjacent to the user's highest-time-spent topic space.
@@ -846,6 +937,10 @@ RULES:
 
 USER CONTEXT:
 User ID: ${vars.userId}
+
+Current Geolocation: ${vars.currentLocation}
+Frequent Geolocations:
+${vars.frequentLocations}
 
 Declared interests (user stated these directly — highest confidence):
 ${vars.profileInterests}

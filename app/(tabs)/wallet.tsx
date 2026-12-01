@@ -15,6 +15,7 @@ import { AppLoader } from "@/components/AppLoader";
 import { EmptyStateCard } from "@/components/ui/Card";
 import { useRouter } from "expo-router";
 import { useNavigationHistory } from "@/context/NavigationHistoryContext";
+import { useTierAccess } from "@/hooks/useTierAccess";
 import {
   CURRENCIES, Currency, CURRENCY_SYMBOLS, CURRENCY_LABELS, formatAmount,
 } from "@/utils/currency";
@@ -44,6 +45,7 @@ export default function WalletScreen() {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [view, setView] = useState<"main" | "fund">("main");
   const [showAll, setShowAll] = useState(false);
+  const { currentTier, subscription, pastDueSubscription } = useTierAccess();
 
   const balances = walletData?.balances as Record<string, number> | undefined;
   const primaryCurrency = (walletData?.primaryCurrency ?? "USD") as Currency;
@@ -190,6 +192,45 @@ export default function WalletScreen() {
                 </View>
               </TouchableOpacity>
             </View>
+
+            {/* Subscription Tier Plan Banner */}
+            <TouchableOpacity
+              onPress={() => go("/(screens)/plans")}
+              activeOpacity={0.85}
+              style={{
+                marginTop: 18,
+                borderRadius: 12,
+                borderWidth: 1,
+                borderColor: pastDueSubscription ? "#F59E0B" : "rgba(85,158,253,0.45)",
+                backgroundColor: "#0E2963",
+                paddingHorizontal: 14,
+                paddingVertical: 12,
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+              }}
+            >
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flex: 1 }}>
+                <Ionicons
+                  name={pastDueSubscription ? "warning" : "layers"}
+                  size={20}
+                  color={pastDueSubscription ? "#F59E0B" : "#00E600"}
+                />
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontFamily: "Roboto_700Bold", fontSize: 13.5, color: "#FFFFFF" }}>
+                    {currentTier ? `${currentTier.name} Plan` : "Tier Plans"}
+                  </Text>
+                  <Text style={{ fontFamily: "Roboto_400Regular", fontSize: 11.5, color: "#D1D5DB" }}>
+                    {pastDueSubscription
+                      ? "Renewal payment failed — tap to renew"
+                      : subscription && subscription.billingCycle !== "none"
+                      ? `Active (${subscription.billingCycle}) • Tap to manage`
+                      : "Upgrade tier or manage wallet billing"}
+                  </Text>
+                </View>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color="#559EFD" />
+            </TouchableOpacity>
 
             {/* Recent transactions */}
             <View style={styles.txHeader}>

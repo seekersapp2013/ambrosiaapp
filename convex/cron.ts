@@ -77,4 +77,11 @@ crons.daily(
   (internal as any).tierRevalidation.validateProviderLicences
 );
 
+// Subscription Tier Billing Cron Job: process due daily/weekly/monthly/yearly wallet renewals
+crons.interval(
+  "process due tier renewals",
+  { hours: 1 },
+  internal.tierPlans.processDueTierRenewals
+);
+
 export default crons;

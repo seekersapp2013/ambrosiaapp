@@ -14,6 +14,7 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { getAuthUserId } from "@convex-dev/auth/server";
+import { checkUserFeatureAccess } from "./tierPlans";
 
 export const payForBooking = mutation({
   args: {
@@ -28,6 +29,13 @@ export const payForBooking = mutation({
   handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
     if (!userId) throw new Error("Not authenticated");
+
+    const bookingAccess = await checkUserFeatureAccess(ctx, userId, "book_consultations");
+    if (!bookingAccess.allowed) {
+      throw new Error(
+        `Your current plan (${bookingAccess.tierName}) does not include booking consultations. Please upgrade your tier plan.`
+      );
+    }
 
     if (args.amount <= 0) throw new Error("Amount must be greater than 0");
     if (userId === args.providerId) throw new Error("Cannot book yourself");

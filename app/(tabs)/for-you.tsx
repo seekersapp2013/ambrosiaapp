@@ -29,6 +29,7 @@ import {
   FlatList,
   TouchableOpacity,
   StyleSheet,
+  Platform,
   View as RNView,
 } from "react-native";
 import { View, Text } from "tamagui";
@@ -54,6 +55,7 @@ import { useColors } from "@/hooks/useColors";
 import { useTabBarHeight } from "@/utils/useDeviceClass";
 import { useIsApprovedProvider } from "@/hooks/useIsApprovedProvider";
 import { HomeSearchBar, SearchCategory } from "@/components/stream/HomeSearchBar";
+import { useTierAccess } from "@/hooks/useTierAccess";
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 interface PaywallTarget {
@@ -128,6 +130,60 @@ export default function ForYouScreen() {
   const [lastGenError, setLastGenError] = useState<string | null>(null);
   const [isClearingCache, setIsClearingCache] = useState(false);
   const clearFeedCache = useMutation(api.aiRecommendations.clearFeedRecommendationCache);
+  const recordUserLocation = useMutation((api as any).geoTagging.recordUserLocation);
+  const { hasFeature } = useTierAccess();
+  const hasSyncedGeo = useRef(false);
+
+  // ── Geo-Tagging sync (once per session when tier allows geo_tagging) ──────
+  useEffect(() => {
+    if (hasSyncedGeo.current || !currentUser?._id || !hasFeature("geo_tagging")) return;
+    if (Platform.OS !== "web" || typeof navigator === "undefined" || !navigator.geolocation) return;
+
+    hasSyncedGeo.current = true;
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          const { latitude, longitude } = pos.coords;
+          let city = "";
+          let region = "";
+          let country = "";
+          let countryCode = "";
+          try {
+            const resp = await fetch(
+              `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}`
+            );
+            if (resp.ok) {
+              const data = await resp.json();
+              const addr = data?.address ?? {};
+              city = addr.city || addr.town || addr.village || addr.county || "";
+              region = addr.state || "";
+              country = addr.country || "";
+              countryCode = (addr.country_code || "").toUpperCase();
+            }
+          } catch {
+            // ignore reverse geocode network errors
+          }
+          await recordUserLocation({
+            city: city || undefined,
+            region: region || undefined,
+            country: country || undefined,
+            countryCode: countryCode || undefined,
+            displayName:
+              [city, country].filter(Boolean).join(", ") ||
+              `${latitude.toFixed(2)}, ${longitude.toFixed(2)}`,
+            latitude,
+            longitude,
+          });
+        } catch {
+          // silent non-blocking sync
+        }
+      },
+      () => {
+        // user declined or geolocation unavailable
+      },
+      { timeout: 8000 }
+    );
+  }, [currentUser?._id, hasFeature]);
 
   // ── Search State ──────────────────────────────────────────────────────────
   const [searchQuery, setSearchQuery] = useState("");

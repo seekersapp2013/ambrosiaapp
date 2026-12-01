@@ -3,6 +3,7 @@ import { mutation, query } from "./_generated/server";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
+import { checkUserFeatureAccess } from "./tierPlans";
 
 // Generate unique invite code
 function generateInviteCode(): string {
@@ -32,6 +33,13 @@ export const createCircle = mutation({
     const userId = await getAuthUserId(ctx);
     if (!userId) {
       throw new Error("Not authenticated");
+    }
+
+    const circleAccess = await checkUserFeatureAccess(ctx, userId, "create_circles");
+    if (!circleAccess.allowed) {
+      throw new Error(
+        `Your current plan (${circleAccess.tierName}) does not include creating circles. Please upgrade your tier plan.`
+      );
     }
 
     // Validate inputs

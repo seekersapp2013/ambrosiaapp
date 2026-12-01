@@ -185,6 +185,13 @@ export default defineSchema({
     // Circle content fields
     circleId: v.optional(v.id("circles")), // Links article to a circle
     isCircleOnly: v.optional(v.boolean()), // If true, only visible within that circle
+    // Geo-tagging fields for location-aware AI recommendations
+    geoCity: v.optional(v.string()),
+    geoRegion: v.optional(v.string()),
+    geoCountry: v.optional(v.string()),
+    geoLabel: v.optional(v.string()),
+    geoLatitude: v.optional(v.number()),
+    geoLongitude: v.optional(v.number()),
     // Moderation fields
     approvalStatus: v.optional(v.string()), // "PENDING" | "APPROVED" | "REJECTED" | "NOT_REQUIRED"
     approvalRequestedAt: v.optional(v.number()),
@@ -228,6 +235,13 @@ export default defineSchema({
     // Circle content fields
     circleId: v.optional(v.id("circles")), // Links reel to a circle
     isCircleOnly: v.optional(v.boolean()), // If true, only visible within that circle
+    // Geo-tagging fields for location-aware AI recommendations
+    geoCity: v.optional(v.string()),
+    geoRegion: v.optional(v.string()),
+    geoCountry: v.optional(v.string()),
+    geoLabel: v.optional(v.string()),
+    geoLatitude: v.optional(v.number()),
+    geoLongitude: v.optional(v.number()),
     // Moderation fields
     approvalStatus: v.optional(v.string()), // "PENDING" | "APPROVED" | "REJECTED" | "NOT_REQUIRED"
     approvalRequestedAt: v.optional(v.number()),
@@ -1837,4 +1851,87 @@ export default defineSchema({
     .index("by_payer", ["payerId"])
     .index("by_request_code", ["requestCode"])
     .index("by_status", ["status"]),
+
+  // ✅ Admin-defined Tier-Based Subscription Plans
+  subscriptionTiers: defineTable({
+    name: v.string(), // e.g. "Free", "Plus", "Pro", "Elite"
+    slug: v.string(), // e.g. "free", "plus", "pro", "elite"
+    description: v.optional(v.string()),
+    sortOrder: v.number(),
+    isPaid: v.boolean(), // Admin decides which/how many tiers are paid
+    price: v.number(), // Price charged from wallet balance (0 when !isPaid)
+    currency: v.string(), // Wallet currency e.g. "USD", "NGN", "GBP", etc.
+    billingCycle: v.union(
+      v.literal("daily"),
+      v.literal("weekly"),
+      v.literal("monthly"),
+      v.literal("yearly"),
+      v.literal("none")
+    ),
+    isDefault: v.optional(v.boolean()), // Fallback free tier for users without an active paid plan
+    isActive: v.boolean(),
+    features: v.array(v.string()), // Feature keys enabled on this tier
+    aiVisibilityBoost: v.number(), // 0..100 visibility boost for AI feed ranking
+    aiVisibilityLabel: v.optional(v.string()), // e.g. "Standard", "Boosted", "High", "Maximum"
+    color: v.optional(v.string()), // Hex accent color for UI badges
+    createdBy: v.optional(v.id("users")),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_slug", ["slug"])
+    .index("by_active", ["isActive"])
+    .index("by_sort_order", ["sortOrder"]),
+
+  // ✅ User Tier Subscriptions (wallet-billed)
+  userTierSubscriptions: defineTable({
+    userId: v.id("users"),
+    tierId: v.id("subscriptionTiers"),
+    status: v.union(
+      v.literal("active"),
+      v.literal("expired"),
+      v.literal("cancelled"),
+      v.literal("past_due")
+    ),
+    billingCycle: v.union(
+      v.literal("daily"),
+      v.literal("weekly"),
+      v.literal("monthly"),
+      v.literal("yearly"),
+      v.literal("none")
+    ),
+    pricePaid: v.number(),
+    currency: v.string(),
+    autoRenew: v.boolean(),
+    currentPeriodStart: v.number(),
+    currentPeriodEnd: v.number(),
+    lastBilledAt: v.number(),
+    lastTxId: v.optional(v.string()),
+    failureReason: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_userId", ["userId"])
+    .index("by_tierId", ["tierId"])
+    .index("by_status", ["status"])
+    .index("by_status_and_period_end", ["status", "currentPeriodEnd"]),
+
+  // ✅ User Geolocations (current & frequent locations for Geo-Tagging AI)
+  userLocations: defineTable({
+    userId: v.id("users"),
+    locationKey: v.string(), // Normalized key e.g. "lagos,ng"
+    displayName: v.string(), // e.g. "Lagos, Nigeria"
+    city: v.optional(v.string()),
+    region: v.optional(v.string()),
+    country: v.optional(v.string()),
+    countryCode: v.optional(v.string()),
+    latitude: v.optional(v.number()),
+    longitude: v.optional(v.number()),
+    visitCount: v.number(), // Frequency counter
+    isCurrent: v.boolean(), // True for user's current geolocation
+    firstSeenAt: v.number(),
+    lastSeenAt: v.number(),
+  })
+    .index("by_userId", ["userId"])
+    .index("by_user_location_key", ["userId", "locationKey"])
+    .index("by_user_current", ["userId", "isCurrent"]),
 });
