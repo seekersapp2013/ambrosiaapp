@@ -96,6 +96,7 @@ import type * as recommendationMetrics from "../recommendationMetrics.js";
 import type * as reels from "../reels.js";
 import type * as referralNotifications from "../referralNotifications.js";
 import type * as referrals from "../referrals.js";
+import type * as reposts from "../reposts.js";
 import type * as revenueShare from "../revenueShare.js";
 import type * as reviewFraudDetection from "../reviewFraudDetection.js";
 import type * as scheduledJobs from "../scheduledJobs.js";
@@ -230,6 +231,7 @@ declare const fullApi: ApiFromModules<{
   reels: typeof reels;
   referralNotifications: typeof referralNotifications;
   referrals: typeof referrals;
+  reposts: typeof reposts;
   revenueShare: typeof revenueShare;
   reviewFraudDetection: typeof reviewFraudDetection;
   scheduledJobs: typeof scheduledJobs;
